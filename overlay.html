@@ -7,14 +7,16 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 #box{background:rgba(0,0,0,.78);border-radius:12px;padding:8px 22px;text-align:center;max-width:100%;box-sizing:border-box}
 #src{color:#cfd3d8;font-size:15px}
 #dst{color:#fff;font-weight:700;line-height:1.35}
+#prev{color:#fff;opacity:.6;font-weight:600;line-height:1.3;margin-bottom:4px}
+#prev:empty{display:none}
 #box:empty{display:none}
 </style></head>
-<body><div id="wrap"><div id="box"><div id="src"></div><div id="dst">AI 即時翻譯已就緒</div></div></div>
+<body><div id="wrap"><div id="box"><div id="prev"></div><div id="src"></div><div id="dst">AI 即時翻譯已就緒</div></div></div>
 <script>
-const src = document.getElementById('src'), dst = document.getElementById('dst'), wrap = document.getElementById('wrap');
+const prev = document.getElementById('prev'), src = document.getElementById('src'), dst = document.getElementById('dst'), wrap = document.getElementById('wrap');
 let showSrc = true;
-function apply(c){ wrap.className = c.position === 'top' ? 'top' : ''; dst.style.fontSize = c.fontSize + 'px'; src.style.fontSize = Math.max(12, Math.round(c.fontSize*0.45)) + 'px'; showSrc = c.showSource !== false; src.style.display = showSrc ? '' : 'none'; }
+function apply(c){ wrap.className = c.position === 'top' ? 'top' : ''; dst.style.fontSize = c.fontSize + 'px'; src.style.fontSize = Math.max(12, Math.round(c.fontSize*0.45)) + 'px'; prev.style.fontSize = Math.round(c.fontSize*0.72) + 'px'; showSrc = c.showSource !== false; src.style.display = showSrc ? '' : 'none'; }
 apply({ position: 'bottom', fontSize: 32 });
 window.desktop.onOverlayConfig(apply);
-window.desktop.onSubtitle(p => { src.textContent = p.source || ''; dst.textContent = p.text || ''; });
+window.desktop.onSubtitle(p => { prev.textContent = p.previous || ''; src.textContent = p.source || ''; dst.textContent = p.text || ''; });
 </script></body></html>

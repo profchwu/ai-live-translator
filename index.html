@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss://generativelanguage.googleapis.com wss://api.openai.com blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=9">
+<link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
 <header class="topbar">
@@ -183,7 +183,24 @@
     </fieldset>
 
     <details id="advanced">
-      <summary><b>進階：使用 API Key（線上 AI，可能更準）</b></summary>
+      <summary><b>進階：使用 API Key（線上 AI，更快更準）</b></summary>
+      <fieldset>
+      <legend>即時同步口譯（像 Gemini Live，邊說邊翻，最快最準）</legend>
+      <label>使用
+        <select id="liveMode">
+          <option value="gemini">Gemini 3.5 Live Translate（推薦，有免費額度）</option>
+          <option value="openai">OpenAI Realtime（gpt-live-transcribe + GPT 翻譯，用下方 OpenAI Key）</option>
+          <option value="off">不使用（線上模式改用下方一般 API，整句辨識）</option>
+        </select>
+      </label>
+      <label id="gemKeyWrap">Gemini API Key <input id="geminiKey" type="password" autocomplete="off" placeholder="AIza..."></label>
+      <p class="muted small" id="gemHelp">免費申請：到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio → Get API key</a> 建立金鑰，複製後貼在上面。貼上後會自動切換成「線上 AI」。</p>
+      <div class="row">
+        <button type="button" id="btnTestLive" class="ghost">測試即時口譯連線</button>
+        <button type="button" id="btnClearGemKey" class="ghost sm">刪除 Gemini Key</button>
+      </div>
+      <div id="liveResult" class="muted small"></div>
+      </fieldset>
       <fieldset>
       <legend>線上 AI（OpenAI 相容 API）</legend>
       <label>服務
@@ -211,7 +228,7 @@
 
     <fieldset>
       <legend>辨識細節</legend>
-      <label>每段最長秒數 <input id="maxSeg" type="number" min="3" max="20" value="8"></label>
+      <label>每段最長秒數 <input id="maxSeg" type="number" min="3" max="20" value="12"></label>
       <label>靜音多久就斷句（毫秒）<input id="silenceMs" type="number" min="300" max="3000" value="700"></label>
       <label>專有名詞提示（可提高準確度，用逗號分隔）<input id="vocab" placeholder="例如：NTHU, Transformer, 王小明"></label>
     </fieldset>
@@ -261,6 +278,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

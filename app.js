@@ -4,7 +4,8 @@ const CDN = {
   pdfjs: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs',
   pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs',
   jszip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/+esm',
-  tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js'
+  tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js',
+  opencc: 'https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/+esm'
 };
 
 // 語言表：介面名稱 / ISO-639-1（線上辨識）/ Whisper 名稱（本機）/ NLLB 代碼 / Tesseract OCR 代碼
@@ -44,15 +45,17 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 6,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 7,
+  liveMode: 'gemini', geminiKey: '', geminiModel: '',
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
-  maxSeg: 6, silenceMs: 500, vocab: '',
+  maxSeg: 12, silenceMs: 600, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
 if ((S.v || 1) < 5) { S.layout = 's'; }
 if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; } S.localAsr = ''; }
 if ((S.v || 1) < 6) { S.maxSeg = 6; S.silenceMs = 500; }
-if ((S.v || 1) < 6) { S.v = 6; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 7) { S.maxSeg = 12; S.silenceMs = 600; }
+if ((S.v || 1) < 7) { S.v = 7; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -75,9 +78,9 @@ function setEngine(eng) {
   $('engOnline').classList.toggle('on', eng === 'online');
   $('engLocal').classList.toggle('on', eng === 'local');
   if (typeof refreshA === 'function' && document.body.classList.contains('layout-a')) refreshA();
-  status(eng === 'online' ? `線上 AI 模式：${baseUrl()}` : '免費模式（不需要 API Key）：語音辨識與翻譯都在這台電腦上執行，第一次會下載模型。');
+  status(eng === 'online' ? (S.liveMode === 'gemini' && S.geminiKey ? '線上 AI：Gemini 即時口譯（邊說邊翻）' : S.liveMode === 'openai' && S.apiKey ? '線上 AI：OpenAI 即時（邊說邊翻）' : `線上 AI 模式：${baseUrl()}`) : '免費模式（不需要 API Key）：語音辨識與翻譯都在這台電腦上執行，第一次會下載模型。');
 }
-$('engOnline').onclick = () => { setEngine('online'); if (!S.apiKey) { $('advanced').open = true; dlg.showModal(); status('線上 AI 需要 API Key：請在「進階」輸入。不想用 Key 就按「免費・免 Key」。'); } };
+$('engOnline').onclick = () => { setEngine('online'); if (!S.apiKey && !(S.liveMode === 'gemini' && S.geminiKey)) { $('advanced').open = true; dlg.showModal(); status('線上 AI 需要 API Key：請在「進階」輸入。不想用 Key 就按「免費・免 Key」。'); } };
 $('engLocal').onclick = () => setEngine('local');
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
@@ -94,6 +97,27 @@ $('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').
 $('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
 $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
 $('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
+// 即時同步口譯設定
+$('liveMode').value = S.liveMode; $('geminiKey').value = S.geminiKey;
+const syncLiveUi = () => { const g = S.liveMode === 'gemini'; $('gemKeyWrap').classList.toggle('hidden', !g); $('gemHelp').classList.toggle('hidden', !g); $('btnClearGemKey').classList.toggle('hidden', !g); };
+syncLiveUi();
+$('liveMode').onchange = e => { S.liveMode = e.target.value; save(); syncLiveUi(); };
+$('geminiKey').onchange = e => {
+  S.geminiKey = e.target.value.trim(); S.geminiModel = ''; save();
+  if (S.geminiKey) { S.liveMode = 'gemini'; $('liveMode').value = 'gemini'; syncLiveUi(); setEngine('online'); $('liveResult').textContent = '已儲存。已切換成「線上 AI」，按「測試即時口譯連線」確認可用。'; }
+};
+$('btnClearGemKey').onclick = () => { S.geminiKey = ''; S.geminiModel = ''; $('geminiKey').value = ''; save(); $('liveResult').textContent = '已從這台電腦刪除 Gemini Key。'; };
+$('btnTestLive').onclick = async () => {
+  const out = $('liveResult');
+  if (S.liveMode === 'gemini' && !S.geminiKey) { out.innerHTML = '<span class="bad">請先貼上 Gemini API Key。</span>'; return; }
+  if (S.liveMode === 'openai' && !S.apiKey) { out.innerHTML = '<span class="bad">請先在下方輸入 OpenAI API Key。</span>'; return; }
+  if (S.liveMode === 'off') { out.textContent = '目前設定為不使用即時口譯。'; return; }
+  out.textContent = '連線測試中…'; const t0 = performance.now();
+  const sess = S.liveMode === 'gemini' ? startGeminiLive() : startOpenAILive();
+  try { await sess.start(); out.innerHTML = `<span class="ok">✓ 連線成功（${Math.round(performance.now() - t0)} ms），模型：${esc(sess.label())}。按「開始」就能用。</span>`; }
+  catch (e) { out.innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
+  finally { sess.closed = true; try { sess.ws && sess.ws.close(); } catch {} }
+};
 for (const k of ['asrModel', 'llmModel', 'visionModel']) $(k).onchange = e => { S[k] = e.target.value; save(); };
 $('localMt').value = S.localMt; $('localMt').onchange = e => { S.localMt = e.target.value; save(); };
 $('localSummaryOnline').checked = S.localSummaryOnline; $('localSummaryOnline').onchange = e => { S.localSummaryOnline = e.target.checked; save(); };
@@ -400,9 +424,43 @@ async function translateLocal(text, srcId, dstId) {
   const ct = await chromeTranslator(src, dstId);
   if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
   if (!localMt) await loadMt();
+  return nllbTranslate(text, src, dstId);
+}
+// NLLB 品質修正（實測）：
+// 1. NLLB 直接翻繁體（zho_Hant）常常只翻半句；改翻簡體再用 OpenCC 轉成台灣繁體用語，完整度和用詞都好很多。
+// 2. NLLB 遇到長句常在逗號後就停止；把句子切成「句」和「子句」逐段翻，再接起來，不會漏後半句。
+let openccConv = null;
+async function toTaiwan(t) {
+  try {
+    if (!openccConv) { const oc = await import(CDN.opencc); openccConv = oc.Converter({ from: 'cn', to: 'twp' }); }
+    return openccConv(t);
+  } catch { return t; }
+}
+function splitClauses(text) {
+  const out = [];
+  for (const sent of text.match(/[^.!?;。！？；]+[.!?;。！？；]*\s*/g) || [text]) {
+    let buf = '';
+    for (const part of sent.split(/(?<=[,，、:：])\s*/)) {
+      buf = buf ? buf + ' ' + part : part;
+      if (buf.trim().split(/\s+/).length >= 4) { out.push(buf.trim()); buf = ''; }
+    }
+    if (buf.trim()) { if (out.length && buf.trim().split(/\s+/).length < 3) out[out.length - 1] += ' ' + buf.trim(); else out.push(buf.trim()); }
+  }
+  return out.filter(Boolean);
+}
+async function nllbTranslate(text, src, dstId) {
   const m2m = /m2m100/i.test(S.localMt);
-  const r = await localMt(text, { ...(m2m ? { src_lang: L(src).iso, tgt_lang: L(dstId).iso } : { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb }), num_beams: 1, max_new_tokens: 160 });
-  return (r[0]?.translation_text || '').trim();
+  const zhT = dstId === 'zh-TW';
+  const tgt = m2m ? L(dstId).iso : (zhT ? 'zho_Hans' : L(dstId).nllb);
+  const parts = splitClauses(text);
+  const outs = [];
+  for (const p of parts) {
+    const r = await localMt(p, { ...(m2m ? { src_lang: L(src).iso, tgt_lang: tgt } : { src_lang: L(src).nllb, tgt_lang: tgt }), num_beams: 1, max_new_tokens: 200 });
+    outs.push((r[0]?.translation_text || '').trim());
+  }
+  let out = outs.join(/^zh|^ja/.test(dstId) ? '' : ' ');
+  if (/^zh|^ja/.test(dstId)) out = out.replace(/,(?!\d)\s*/g, '，').replace(/\.(?=\s|$|[^\x00-\x7F])\s*/g, '。').replace(/\?\s*/g, '？').replace(/!\s*/g, '！').replace(/;\s*/g, '；').replace(/:\s+/g, '：').replace(/，(?=[。！？]|$)/g, '');
+  return zhT ? toTaiwan(out) : out;
 }
 
 // ---------------- 擷取聲音並自動斷句 ----------------
@@ -451,7 +509,7 @@ function startWebSpeech() {
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i], txt = r[0].transcript.trim();
       if (!txt) continue;
-      if (r.isFinal) handleFinal(txt); else showSub(txt, '…');
+      if (r.isFinal) handleFinal(txt); else liveUpdate(txt, wsSeg);
     }
   };
   rec.onerror = (e) => {
@@ -495,19 +553,20 @@ function liveNote(msg) {
   for (const ps of [$('sSub'), $('pageSub')]) { if (ps) { ps.querySelector('.s').textContent = msg; } }
   if (pipWin) { const s = pipWin.document.getElementById('s'); if (s) s.textContent = msg; }
 }
+let wsSeg = 1;
 function handleFinal(src) {
-  const entry = addEntry(new Date()); entry.src = src; renderEntry(entry); showSub(src, '…');
+  const entry = addEntry(new Date()); entry.src = src; entry.seg = wsSeg++; clearLive(entry.seg); renderEntry(entry); renderSubs();
   finalChain = finalChain.then(async () => {
     try {
       const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
       const dst = L(srcGuess).nllb === L(S.dstLang).nllb ? src : await translateLocal(src, S.srcLang, S.dstLang);
-      entry.dst = dst; entry.pending = false; renderEntry(entry); showSub(src, dst);
-    } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); }
+      entry.dst = dst; entry.pending = false; renderEntry(entry); renderSubs();
+    } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); renderSubs(); }
   });
 }
 
 async function start() {
-  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status('請先輸入 API Key，或切換成「免費・免 Key」。', true); return; }
+  if (S.engine === 'online' && !useLive() && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status(S.liveMode === 'gemini' ? '請先在「進階」貼上 Gemini API Key（免費申請），或切換成「免費・免 Key」。' : '請先輸入 API Key，或切換成「免費・免 Key」。', true); return; }
   if (useWebSpeech()) {
     running = true; startedAt = new Date();
     startWebSpeech();
@@ -515,6 +574,15 @@ async function start() {
     $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
     status(`請開始說話（即時辨識）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
     if (S.asrMode === 'auto') upgradeToWhisper();
+    return;
+  }
+  if (useLive()) {
+    status('正在連線即時口譯服務…');
+    const sess = S.liveMode === 'gemini' ? startGeminiLive() : startOpenAILive();
+    await sess.start();
+    liveSession = sess; live = null;
+    try { await startCapture(); } catch (e) { liveSession = null; sess.close(); throw e; }
+    status(liveStatusText());
     return;
   }
   if (S.engine === 'local') { status(localAsr ? '準備模型中…' : '載入本機模型中（第一次會下載）…'); await loadLocal(); }
@@ -555,12 +623,13 @@ async function startCapture() {
   proc.onaudioprocess = (ev) => { onAudio(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate); ev.outputBuffer.getChannelData(0).fill(0); };
   running = true; startedAt = new Date();
   $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
-  status(`辨識中（${S.engine === 'online' ? '線上 ' + S.asrModel : '本機 ' + S.localAsr.split('/')[1]}）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+  if (!liveSession) status(`辨識中（${S.engine === 'online' ? '線上 ' + S.asrModel : '本機 ' + S.localAsr.split('/')[1]}）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
 }
 function stop() {
   running = false;
   if (rec) { const r = rec; rec = null; try { r.stop(); } catch {} }
   clearTimeout(wsWatch); stopMeter();
+  if (liveSession) { const ls = liveSession; liveSession = null; ls.close(); segBuf = []; inSpeech = false; }
   if (segBuf.length) flushSegment();
   try { proc && proc.disconnect(); } catch {}
   audioCtx && audioCtx.close(); audioCtx = null;
@@ -597,57 +666,69 @@ function onAudio(raw, rate) {
   const thr = Math.max(0.008, noise * 3);
   const speech = rms > thr;
   if (!speech) noise = noise * 0.95 + rms * 0.05;
-  if (speech) { if (!inSpeech) { inSpeech = true; segBuf = preRoll.slice(); } voicedMs += ms; silentMs = 0; }
+  if (speech) { if (!inSpeech) { inSpeech = true; segNo++; segBuf = preRoll.slice(); } voicedMs += ms; silentMs = 0; }
   else if (inSpeech) silentMs += ms;
   if (inSpeech) segBuf.push(x); else { preRoll.push(x); if (preRoll.length > 4) preRoll.shift(); }
   const segMs = segBuf.reduce((n, a) => n + a.length, 0) / 16;
-  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || segMs >= S.maxSeg * 1000)) flushSegment();
+  if (liveSession) {
+    liveSession.audio(x);
+    if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 6000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) {
+      if (liveSession.commit && voicedMs >= 400) liveSession.commit();
+      segBuf = []; voicedMs = 0; silentMs = 0; inSpeech = false;
+    }
+    return;
+  }
+  // 斷句：靜音夠久就斷；句子超過 6 秒時，只要有短暫停頓（0.25 秒）就斷，盡量在完整句子處切開；最長 maxSeg 秒強制切
+  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 6000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) flushSegment();
   else if (inSpeech && segMs > 900 && S.engine === 'local' && !busy && !interimBusy && Date.now() - lastInterim > 700) interim();
 }
 // 邊說邊出字：說話中每 0.7 秒用目前聽到的內容先辨識一次，先顯示原文字幕
-let interimBusy = null, lastInterim = 0, interimSeq = 0, interimId = 0, curSrc = '';
+let interimBusy = null, lastInterim = 0, interimSeq = 0, segNo = 0;
 function interim() {
   lastInterim = Date.now();
   const total = segBuf.reduce((n, a) => n + a.length, 0);
   const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; }
-  const my = ++interimSeq; const myId = ++interimId;
+  const my = ++interimSeq; const seg = segNo;
   interimBusy = (async () => {
     try {
       const txt = await transcribeLocal(all, S.srcLang);
-      if (my === interimSeq && txt && !HALLU.some(r => r.test(txt)) && inSpeech) {
-        showSub(txt, lastInterimDst || '…');
-        quickTranslate(txt).then(d => { if (d && myId === interimId && curSrc === txt) { lastInterimDst = d; showSub(txt, d); } });
-      }
+      if (my === interimSeq && txt && !HALLU.some(r => r.test(txt))) liveUpdate(txt, seg);
     } catch {}
   })().finally(() => { interimBusy = null; });
 }
-let lastDst = '', lastInterimDst = '';
-// 中途字幕的快速翻譯：只用 Chrome 內建翻譯（很快）；沒有的話等整句說完再翻
-let qtBusy = false, qtPending = null;
-async function quickTranslate(txt) {
-  if (S.engine !== 'local') return null;
+// 說話中的那一行（還沒說完）：先顯示原文；有 Chrome 內建翻譯（快又準）時，邊說邊翻
+// 本機 NLLB 翻「半句」品質很差（實測會亂翻、漏字），所以本機模型只翻完整句子
+let live = null, qtBusy = false, qtPending = null;
+function liveUpdate(src, seg) {
+  if (live && live.seg === seg && live.src === src) return;
+  const keepDst = live && live.seg === seg ? live.dst : '';
+  live = { src, dst: keepDst, seg };
+  renderSubs();
+  quickTranslate(src, seg);
+}
+function clearLive(seg) { if (live && live.seg <= seg) live = null; }
+async function quickTranslate(txt, seg) {
+  if (S.engine !== 'local') return;
   const src = S.srcLang === 'auto' ? guessLang(txt) : S.srcLang;
-  if (L(src).nllb === L(S.dstLang).nllb) return txt;
+  if (L(src).nllb === L(S.dstLang).nllb) { if (live && live.seg === seg) { live.dst = txt; renderSubs(); } return; }
   const ct = chromeTr[src + '>' + S.dstLang];
-  if (ct) { try { return (await ct.translate(txt)).trim(); } catch {} }
-  if (!localMt) return null;
-  // 本機翻譯模型：同時只翻一個半句，忙的時候只保留最新的一句，翻完再翻最新的
-  if (qtBusy) { qtPending = txt; return null; }
+  if (!ct) return;
+  if (qtBusy) { qtPending = { txt, seg }; return; }
   qtBusy = true;
   try {
-    const r = await localMt(txt, { src_lang: L(src).nllb, tgt_lang: L(S.dstLang).nllb, num_beams: 1, max_new_tokens: 96 });
-    return (r[0]?.translation_text || '').trim();
-  } catch { return null; }
+    const d = (await ct.translate(txt)).trim();
+    if (d && live && live.seg === seg && live.src.startsWith(txt.slice(0, Math.max(1, txt.length - 12)))) { live.dst = d; renderSubs(); }
+  } catch {}
   finally {
     qtBusy = false;
-    if (qtPending) { const p = qtPending; qtPending = null; quickTranslate(p).then(d => { if (d && curSrc === p) { lastInterimDst = d; showSub(p, d); } }); }
-    else qtPending = null;
+    if (qtPending) { const p = qtPending; qtPending = null; if (live && live.seg === p.seg && live.src === p.txt) quickTranslate(p.txt, p.seg); }
   }
 }
 function flushSegment() {
   const total = segBuf.reduce((n, a) => n + a.length, 0);
   const keep = voicedMs >= 400;
-  if (keep) { const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; } queue.push({ samples: all, at: new Date() }); }
+  if (keep) { const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; } queue.push({ samples: all, at: new Date(), seg: segNo }); }
+  else clearLive(segNo);
   segBuf = []; voicedMs = 0; silentMs = 0; inSpeech = false;
   pump();
 }
@@ -660,14 +741,15 @@ async function pump() {
   if (busy) return; busy = true;
   while (queue.length) {
     if (interimBusy) await interimBusy;
-    interimSeq++; lastInterimDst = ''; // 取消還在跑的中途字幕
+    interimSeq++; // 取消還在跑的中途字幕
     if (queue.length > 3 && S.engine === 'local') status(`電腦處理不及（排隊 ${queue.length} 段），建議到設定把 Whisper 模型改成 large-v3-turbo。`, true);
     const item = queue.shift();
-    const entry = addEntry(item.at);
+    const entry = addEntry(item.at); entry.seg = item.seg;
     try {
       const src = S.engine === 'online' ? await transcribeOnline(item.samples, S.srcLang) : await transcribeLocal(item.samples, S.srcLang);
-      if (!src || HALLU.some(r => r.test(src))) { removeEntry(entry); continue; }
-      entry.src = src; renderEntry(entry); showSub(src, '…');
+      if (!src || HALLU.some(r => r.test(src))) { removeEntry(entry); clearLive(item.seg); renderSubs(); continue; }
+      if (live && live.seg === item.seg && live.dst) entry.liveDst = live.dst;
+      entry.src = src; clearLive(item.seg); renderEntry(entry); renderSubs();
       mtChain = mtChain.then(async () => {
         try {
           const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
@@ -675,9 +757,8 @@ async function pump() {
           if (L(srcGuess).nllb === L(S.dstLang).nllb) dst = src;
           else if (S.engine === 'online') dst = await translateOnline(src, S.srcLang, S.dstLang);
           else dst = await translateLocal(src, S.srcLang, S.dstLang);
-          entry.dst = dst; entry.pending = false; renderEntry(entry); lastDst = dst;
-          if (entries[entries.length - 1] === entry || !inSpeech) showSub(src, dst);
-        } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); }
+          entry.dst = dst; entry.pending = false; renderEntry(entry); renderSubs();
+        } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); renderSubs(); }
       });
     } catch (e) {
       entry.dst = '（錯誤：' + e.message + '）'; entry.pending = false; renderEntry(entry);
@@ -686,6 +767,194 @@ async function pump() {
   }
   busy = false;
 }
+
+// ---------------- 線上即時口譯（像 Gemini Live）：邊說邊出原文與翻譯 ----------------
+// Gemini 3.5 Live Translate：Google 專門做即時口譯的模型，聲音直接進模型，原文與譯文都是串流回來（有免費額度）
+// OpenAI Realtime：gpt-live-transcribe 串流辨識 + GPT 翻譯
+let liveSession = null;
+const GEM_LANG = { 'zh-TW': 'zh-Hant', 'zh-CN': 'zh-Hans' };
+const f32ToI16 = (f) => { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) { const v = Math.max(-1, Math.min(1, f[i])); o[i] = v < 0 ? v * 0x8000 : v * 0x7fff; } return o; };
+const b64 = (i16) => { const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const up24k = (x) => { const n = Math.floor(x.length * 1.5), o = new Float32Array(n); for (let i = 0; i < n; i++) { const p = i / 1.5, a = Math.floor(p), t = p - a; o[i] = (x[a] || 0) * (1 - t) + (x[Math.min(a + 1, x.length - 1)] || 0) * t; } return o; };
+const wsText = async (d) => typeof d === 'string' ? d : await (d.text ? d.text() : new Response(d).text());
+const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+
+async function geminiModel() {
+  if (S.geminiModel) return S.geminiModel;
+  try {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': S.geminiKey } });
+    if (r.ok) {
+      const j = await r.json();
+      const ids = (j.models || []).filter(m => /live-translate/i.test(m.name)).map(m => m.name.replace(/^models\//, ''));
+      // 版本號最新的優先，正式版優先於 preview
+      ids.sort((a, b) => (parseFloat((b.match(/(\d+(\.\d+)?)/) || [])[1] || 0) - parseFloat((a.match(/(\d+(\.\d+)?)/) || [])[1] || 0)) || (/preview/.test(a) - /preview/.test(b)));
+      if (ids[0]) { S.geminiModel = ids[0]; save(); return ids[0]; }
+    } else if (r.status === 400 || r.status === 403) {
+      const j = await r.json().catch(() => ({})); throw new Error('Gemini API Key 無效：' + (j.error?.message || r.status));
+    }
+  } catch (e) { if (/無效/.test(e.message)) throw e; }
+  return 'gemini-3.5-live-translate-preview';
+}
+
+// 一行一行的字幕：開始新的一行、更新、說完一句就存進逐字稿
+function liveLineStore() {
+  let cur = null, segBase = 1e6;
+  const api = {
+    get cur() { return cur; },
+    begin() { cur = { seg: ++segBase, src: '', dst: '', at: new Date(), t: Date.now() }; return cur; },
+    update() { if (cur) { cur.t = Date.now(); live = { src: cur.src.trim() || '…', dst: cur.dst.trim(), seg: cur.seg }; renderSubs(); } },
+    finish() {
+      if (!cur) return;
+      const c = cur; cur = null;
+      if (!c.src.trim() && !c.dst.trim()) { clearLive(c.seg); renderSubs(); return; }
+      const e = addEntry(c.at); e.seg = c.seg; e.src = c.src.trim() || '（原文未提供）'; e.dst = c.dst.trim() || '…'; e.pending = false;
+      clearLive(c.seg); renderEntry(e); renderSubs();
+      return e;
+    }
+  };
+  return api;
+}
+
+function startGeminiLive() {
+  const lines = liveLineStore();
+  const sess = { kind: 'gemini', ws: null, buf: [], bufLen: 0, closed: false, alt: !!S.gemAlt, retries: 0, model: '' };
+  const setup = () => {
+    const gen = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: GEM_LANG[S.dstLang] || L(S.dstLang).iso || 'en', echoTargetLanguage: true } };
+    const tr = { inputAudioTranscription: {}, outputAudioTranscription: {} };
+    // 官方文件把轉錄設定寫在 generationConfig 內；一般 Live API 放在 setup 最外層。第一種被拒絕就自動改用第二種。
+    return { setup: sess.alt ? { model: 'models/' + sess.model, generationConfig: gen, ...tr } : { model: 'models/' + sess.model, generationConfig: { ...gen, ...tr } } };
+  };
+  // 什麼時候算「一句結束」：模型回報 turnComplete、譯文出現句號且原文也停了，或 1.6 秒沒有新文字
+  const endTimer = setInterval(() => {
+    const c = lines.cur; if (!c) return;
+    const idle = Date.now() - c.t;
+    if (idle > 1600 || (idle > 500 && /[。！？.!?]\s*$/.test(c.dst) && c.dst.length > 8) || c.dst.length > 90) lines.finish();
+  }, 200);
+  const onMsg = (m) => {
+    if (m.goAway) { reconnect(); return; }
+    const sc = m.serverContent; if (!sc) return;
+    const inT = sc.inputTranscription?.text, outT = sc.outputTranscription?.text;
+    if (inT || outT) {
+      const c = lines.cur || lines.begin();
+      if (inT) c.src += inT;
+      if (outT) c.dst += outT;
+      lines.update();
+    }
+    if (sc.turnComplete) lines.finish();
+  };
+  const connect = () => new Promise((resolve, reject) => {
+    const ws = new WebSocket(GEMINI_WS + '?key=' + encodeURIComponent(S.geminiKey));
+    sess.ws = ws; let ready = false;
+    const to = setTimeout(() => { if (!ready) { try { ws.close(); } catch {} reject(new Error('連不上 Gemini（逾時）')); } }, 15000);
+    ws.onopen = () => ws.send(JSON.stringify(setup()));
+    ws.onmessage = async (ev) => {
+      let m; try { m = JSON.parse(await wsText(ev.data)); } catch { return; }
+      if (m.setupComplete) { ready = true; clearTimeout(to); sess.retries = 0; resolve(); return; }
+      onMsg(m);
+    };
+    ws.onclose = (ev) => {
+      clearTimeout(to);
+      if (!ready) {
+        if (!sess.alt && /unknown name|invalid json|cannot find field/i.test(ev.reason)) { sess.alt = true; S.gemAlt = true; save(); connect().then(resolve, reject); return; }
+        reject(new Error(geminiErr(ev))); return;
+      }
+      if (!sess.closed && running) reconnect(ev);
+    };
+  });
+  const reconnect = async (ev) => {
+    if (sess.closed || sess.reconnecting) return;
+    sess.reconnecting = true; lines.finish();
+    try { if (sess.ws && sess.ws.readyState <= 1) sess.ws.close(); } catch {}
+    while (!sess.closed && running && sess.retries < 5) {
+      sess.retries++;
+      try { await connect(); break; }
+      catch (e) { status('Gemini 連線中斷，重新連線中…（' + e.message + '）', true); await new Promise(r => setTimeout(r, 800 * sess.retries)); }
+    }
+    sess.reconnecting = false;
+    if (sess.retries >= 5 && running) status('Gemini 一直連不上：' + (ev ? geminiErr(ev) : ''), true);
+    else if (running) status(liveStatusText());
+  };
+  sess.start = async () => { sess.model = await geminiModel(); await connect(); };
+  sess.audio = (x) => {
+    sess.buf.push(x); sess.bufLen += x.length;
+    if (sess.bufLen < 1600) return; // 每 100 毫秒送一次
+    const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
+    sess.buf = []; sess.bufLen = 0;
+    if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(f32ToI16(all)), mimeType: 'audio/pcm;rate=16000' } } }));
+  };
+  sess.close = () => { sess.closed = true; clearInterval(endTimer); lines.finish(); try { sess.ws && sess.ws.close(); } catch {} };
+  sess.label = () => 'Gemini 即時口譯（' + sess.model + '）';
+  return sess;
+}
+function geminiErr(ev) {
+  const r = ev.reason || '';
+  if (/api key|API_KEY|permission|unauthenticated/i.test(r) || ev.code === 1008) return 'Gemini API Key 無效或沒有權限（' + r + '）';
+  if (/not found|not supported/i.test(r)) return '這把 Key 不能使用即時口譯模型（' + r + '）';
+  if (/quota|exhausted|rate/i.test(r)) return 'Gemini 額度用完或太頻繁，請稍後再試（' + r + '）';
+  return 'Gemini 連線關閉（' + ev.code + (r ? '：' + r : '') + '）';
+}
+
+function startOpenAILive() {
+  const sess = { kind: 'openai', ws: null, buf: [], bufLen: 0, closed: false, items: {}, order: [], models: [S.oaLiveModel || 'gpt-live-transcribe', 'gpt-realtime-whisper', 'gpt-4o-transcribe'], mi: 0 };
+  let seg = 2e6;
+  const item = (id) => sess.items[id] || (sess.items[id] = { seg: ++seg, src: '', at: new Date(), trBusy: false, trLen: 0, dst: '' });
+  // 說話中：原文一出來就顯示；每多 4 個字以上就在背景翻一次（同一時間只翻一個），翻好就更新
+  const liveTranslate = async (it) => {
+    if (it.trBusy || it.done) return;
+    const words = it.src.trim().split(/\s+/).length;
+    if (words - it.trLen < 4 && !/[,.?!，。？！]\s*$/.test(it.src)) return;
+    it.trBusy = true; it.trLen = words; const txt = it.src;
+    try { const d = await translateOnline(txt, S.srcLang, S.dstLang); if (!it.done && live && live.seg === it.seg) { it.dst = d; live.dst = d; renderSubs(); } }
+    catch {} finally { it.trBusy = false; if (!it.done && it.src !== txt) liveTranslate(it); }
+  };
+  const session = () => ({ type: 'session.update', session: { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: sess.models[sess.mi], ...(L(S.srcLang).iso ? { languages: [L(S.srcLang).iso] } : {}), ...(sess.models[sess.mi] === 'gpt-live-transcribe' ? { delay: 'low' } : {}), ...(S.vocab ? { prompt: S.vocab } : {}) }, turn_detection: null } } } });
+  const connect = () => new Promise((resolve, reject) => {
+    const ws = new WebSocket('wss://api.openai.com/v1/realtime?intent=transcription', ['realtime', 'openai-insecure-api-key.' + S.apiKey]);
+    sess.ws = ws; let ready = false;
+    const to = setTimeout(() => { if (!ready) { try { ws.close(); } catch {} reject(new Error('連不上 OpenAI Realtime（逾時）')); } }, 15000);
+    ws.onopen = () => ws.send(JSON.stringify(session()));
+    ws.onmessage = async (ev) => {
+      let m; try { m = JSON.parse(await wsText(ev.data)); } catch { return; }
+      if (m.type === 'session.updated' || m.type === 'transcription_session.updated') { if (!ready) { ready = true; clearTimeout(to); resolve(); } return; }
+      if (m.type === 'error') {
+        const msg = m.error?.message || 'error';
+        if (!ready && /model/i.test(msg) && sess.mi < sess.models.length - 1) { sess.mi++; ws.send(JSON.stringify(session())); return; }
+        if (!ready) { clearTimeout(to); reject(new Error(msg)); try { ws.close(); } catch {} return; }
+        status('OpenAI：' + msg, true); return;
+      }
+      if (m.type === 'conversation.item.input_audio_transcription.delta') {
+        const it = item(m.item_id); it.src += m.delta || '';
+        live = { src: it.src.trim(), dst: it.dst || '…', seg: it.seg }; renderSubs(); liveTranslate(it);
+      } else if (m.type === 'conversation.item.input_audio_transcription.completed') {
+        const it = item(m.item_id); it.done = true; const src = (m.transcript || it.src).trim();
+        if (!src || HALLU.some(r => r.test(src))) { clearLive(it.seg); renderSubs(); return; }
+        const e = addEntry(it.at); e.seg = it.seg; e.src = src; e.liveDst = it.dst; clearLive(it.seg); renderEntry(e); renderSubs();
+        translateOnline(src, S.srcLang, S.dstLang).then(d => { e.dst = d; }).catch(err => { e.dst = '（翻譯失敗：' + err.message + '）'; }).finally(() => { e.pending = false; renderEntry(e); renderSubs(); });
+      } else if (m.type === 'conversation.item.input_audio_transcription.failed') {
+        console.warn('transcription failed', m);
+      }
+    };
+    ws.onclose = (ev) => { clearTimeout(to); if (!ready) reject(new Error('OpenAI 拒絕連線（' + ev.code + (ev.reason ? '：' + ev.reason : '，請確認 API Key 正確') + '）')); else if (!sess.closed && running) { status('OpenAI 連線中斷，重新連線中…', true); setTimeout(() => connect().then(() => status(liveStatusText())).catch(e => status(e.message, true)), 800); } };
+  });
+  sess.start = async () => {
+    if (!S.llmModel) { await checkModels(); }
+    if (!S.llmModel) throw new Error('這把 Key 沒有可用的翻譯模型');
+    await connect();
+  };
+  sess.audio = (x) => {
+    sess.buf.push(x); sess.bufLen += x.length;
+    if (sess.bufLen < 1600) return;
+    const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
+    sess.buf = []; sess.bufLen = 0;
+    if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: b64(f32ToI16(up24k(all))) }));
+  };
+  sess.commit = () => { if (sess.ws && sess.ws.readyState === 1) { sess.audio(new Float32Array(1600)); sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); } };
+  sess.close = () => { sess.closed = true; try { sess.commit(); } catch {} setTimeout(() => { try { sess.ws && sess.ws.close(); } catch {} }, 3000); };
+  sess.label = () => 'OpenAI 即時（' + sess.models[sess.mi] + ' + ' + S.llmModel + '）';
+  return sess;
+}
+const useLive = () => S.engine === 'online' && ((S.liveMode === 'gemini' && S.geminiKey) || (S.liveMode === 'openai' && S.apiKey && /api\.openai\.com/.test(baseUrl())));
+const liveStatusText = () => `即時口譯中：${liveSession ? liveSession.label() : ''}… ${L(S.srcLang).name} → ${L(S.dstLang).name}`;
 
 // ---------------- 逐字稿 ----------------
 let entries = []; let startedAt = null;
@@ -761,17 +1030,38 @@ $('subSize').oninput = e => { S.subSize = Number(e.target.value); applySubCfg();
 $('subShowSrc').onchange = e => { S.subShowSrc = e.target.checked; applySubCfg(); };
 applySubCfg();
 
-function showSub(src, dst) {
-  curSrc = src;
-  for (const ps of [$('pageSub'), $('previewSubA'), $('sSub')]) { ps.style.display = ps.id === 'sSub' ? '' : 'block'; ps.querySelector('.s').textContent = src; ps.querySelector('.d').textContent = dst; }
-  if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? src : '', text: dst });
-  if (pipWin) { pipWin.document.getElementById('s').textContent = S.subShowSrc ? src : ''; pipWin.document.getElementById('d').textContent = dst; }
+// 字幕：最多兩行。上面一行是「上一句」（已翻好，留著讓人看完），下面一行是「現在這句」。
+// 新的一句開始時，舊句子往上移，不會被直接清掉。
+function subRows() {
+  const rows = entries.filter(e => e.src).slice(-2).map(e => ({ src: e.src, dst: e.pending ? (e.liveDst || '…') : e.dst, pending: e.pending }));
+  if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', pending: true });
+  return rows.slice(-2);
+}
+function renderSubs() {
+  const rows = subRows();
+  const last = rows[rows.length - 1] || { src: '', dst: '' }, prev = rows.length > 1 ? rows[0] : null;
+  for (const ps of [$('pageSub'), $('previewSubA'), $('sSub')]) {
+    ps.style.display = ps.id === 'sSub' ? '' : 'block';
+    let pv = ps.querySelector('.p');
+    if (!pv) { pv = document.createElement('div'); pv.className = 'p'; ps.insertBefore(pv, ps.firstChild); }
+    pv.textContent = prev ? prev.dst : '';
+    ps.querySelector('.s').textContent = last.src; ps.querySelector('.d').textContent = last.dst;
+  }
+  if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? last.src : '', text: last.dst, previous: prev ? prev.dst : '' });
+  if (pipWin) {
+    const d = pipWin.document;
+    d.getElementById('p').textContent = prev ? prev.dst : '';
+    d.getElementById('ps').textContent = prev && S.subShowSrc ? prev.src : '';
+    d.getElementById('s').textContent = S.subShowSrc ? last.src : '';
+    d.getElementById('d').textContent = last.dst;
+  }
 }
 function stylePip() {
   const d = pipWin.document;
   d.getElementById('w').style.alignItems = S.subPos === 'top' ? 'flex-start' : 'flex-end';
   d.getElementById('d').style.fontSize = S.subSize + 'px';
-  d.getElementById('s').style.fontSize = Math.max(12, Math.round(S.subSize * 0.45)) + 'px';
+  d.getElementById('p').style.fontSize = Math.round(S.subSize * 0.72) + 'px';
+  for (const k of ['s', 'ps']) d.getElementById(k).style.fontSize = Math.max(12, Math.round(S.subSize * 0.45)) + 'px';
 }
 $('btnFloat').onclick = async () => {
   if (desktop) { desktop.setOverlay({ visible: true }); status('桌面浮動字幕已開啟（永遠在最上層、滑鼠可穿透）。'); return; }
@@ -779,8 +1069,8 @@ $('btnFloat').onclick = async () => {
   await openPip();
 };
 async function openPip() {
-  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 3.6 + 30) });
-  pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px"><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div></div>';
+  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 5.2 + 40) });
+  pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px 10px"><div id="ps" style="color:#cfd3d8;opacity:.6"></div><div id="p" style="color:#fff;opacity:.6;font-weight:600;line-height:1.3;margin-bottom:6px"></div><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div></div>';
   pipWin.document.body.style.margin = '0';
   stylePip();
   pipWin.addEventListener('pagehide', () => { pipWin = null; });
