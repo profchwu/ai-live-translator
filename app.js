@@ -283,14 +283,36 @@ async function loadAsr() {
   localAsrId = S.localAsr;
   setModelRow('asr', { desc: S.localAsr.split('/')[1] + (gpu ? '（GPU）' : '（CPU）'), pct: 100, state: 'ok', text: '✓ 已就緒' });
 }
+// 翻譯模型跑在 Worker 裡（獨立記憶體）
+let mtWorker = null, mtSeq = 0; const mtWait = {};
+function mtCall(msg, onProgress) {
+  if (!mtWorker) {
+    mtWorker = new Worker('mt-worker.js', { type: 'module' });
+    mtWorker.onmessage = (e) => {
+      const d = e.data;
+      if (d.type === 'progress') { mtWorker._progress && mtWorker._progress(d.p); return; }
+      const w = mtWait[d.id]; if (!w) return; delete mtWait[d.id];
+      d.ok ? w.resolve(d) : w.reject(new Error(d.error));
+    };
+  }
+  if (onProgress) mtWorker._progress = onProgress;
+  const id = ++mtSeq;
+  return new Promise((resolve, reject) => { mtWait[id] = { resolve, reject }; mtWorker.postMessage({ ...msg, id }); });
+}
+let mtLoading = null;
 async function loadMt() {
   if (localMt) return;
+  if (mtLoading) return mtLoading;
   setModelRow('mt', { desc: S.localMt.split('/')[1], state: 'load', text: '準備中…', pct: 0 });
-  await loadTf();
-  try {
-    localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progressReporter('翻譯模型', 'mt') });
-  } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
-  setModelRow('mt', { pct: 100, state: 'ok', text: '✓ 已就緒' });
+  mtLoading = (async () => {
+    try {
+      await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers }, progressReporter('翻譯模型', 'mt'));
+      localMt = async (text, opts) => [{ translation_text: (await mtCall({ type: 'translate', text, opts })).text }];
+      setModelRow('mt', { pct: 100, state: 'ok', text: '✓ 已就緒' });
+    } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
+    finally { mtLoading = null; }
+  })();
+  return mtLoading;
 }
 async function needMt(src, dst) {
   if (localMt) return false; // 本機翻譯模型已載入，不用再等
