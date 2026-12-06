@@ -241,7 +241,7 @@ function progressReporter(label) {
       for (const f of Object.values(files)) { l += f.loaded; t += f.total; }
     } else { if (p.status === 'ready') status(`${label}載入完成，準備中…`); return; }
     const msg = `${label}下載中 ${Math.round(l / t * 100)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
-    status(msg); $('localResult').textContent = msg;
+    status(running ? `辨識中（即時辨識）｜背景${msg}` : msg); $('localResult').textContent = msg;
   };
 }
 async function loadTf() { tf = tf || await import(CDN.transformers); tf.env.allowLocalModels = false; }
@@ -762,4 +762,21 @@ $('btnDocTranslate').onclick = async () => {
 $('btnDocSave').onclick = () => saveText(`文件翻譯-${stamp()}.txt`, docResult.join('\n'));
 
 setEngine(S.engine);
+// 一打開就在背景預先下載最準的本機語音與翻譯模型（下載一次後會留在瀏覽器裡，之後可離線使用）
+let preloadState = 'idle';
+async function preloadLocalModels() {
+  if (preloadState !== 'idle' || S.preload === false) return;
+  preloadState = 'loading';
+  try {
+    if (navigator.storage?.persist) await navigator.storage.persist().catch(() => {});
+    await new Promise(r => setTimeout(r, 800)); // 等 GPU 偵測完成
+    await loadAsr();
+    await loadMt();
+    preloadState = 'done';
+    $('localResult').innerHTML = '<span class="ok">✓ 本機語音與翻譯模型已就緒，可離線使用。</span>';
+    if (!running) status(`✓ 最準的本機模型已就緒（語音 ${S.localAsr.split('/')[1]}、翻譯 ${S.localMt.split('/')[1]}），可離線使用。按「● 開始」說話。`);
+    else if (rec && S.asrMode === 'auto') upgradeToWhisper();
+  } catch (e) { preloadState = 'idle'; console.warn(e); if (!running) status('本機模型下載失敗：' + e.message + '。可重新整理再試。', true); }
+}
+preloadLocalModels();
 setLayout(new URLSearchParams(location.search).get('layout') || S.layout || 'c');
