@@ -437,11 +437,16 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const SPEECH_LANG = { 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en-US', ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', ru: 'ru-RU', vi: 'vi-VN', th: 'th-TH', id: 'id-ID', ms: 'ms-MY', ar: 'ar-SA', hi: 'hi-IN' };
 const useWebSpeech = () => S.engine === 'local' && S.audioSrc === 'mic' && !!SR && (S.asrMode === 'webspeech' || (S.asrMode === 'auto' && !(localAsr && localAsrId === S.localAsr)));
 let rec = null, finalChain = Promise.resolve();
+let gotResult = false, wsWatch = null;
 function startWebSpeech() {
   rec = new SR();
   rec.lang = SPEECH_LANG[S.srcLang] || 'en-US';
   rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  gotResult = false;
+  rec.onstart = () => { liveNote('🎤 正在聽，請開始說話…'); };
+  rec.onspeechstart = () => { liveNote('🎤 聽到聲音，辨識中…'); };
   rec.onresult = (e) => {
+    gotResult = true;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i], txt = r[0].transcript.trim();
       if (!txt) continue;
@@ -449,11 +454,45 @@ function startWebSpeech() {
     }
   };
   rec.onerror = (e) => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('請允許這個網站使用麥克風（網址列左邊的圖示），然後再按「開始」。', true); stop(); }
-    else if (e.error === 'network') status('即時辨識需要網路。沒有網路時，請到設定把語音辨識改成「Whisper 本機」。', true);
+    console.warn('SpeechRecognition error', e.error, e.message);
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('麥克風或語音辨識被封鎖：請點網址列左邊的圖示允許麥克風，然後再按「開始」。', true); stop(); }
+    else if (e.error === 'network') { status('Chrome 即時辨識連不上 Google 語音服務，改用本機 Whisper…', true); switchToWhisperNow(); }
+    else if (e.error === 'audio-capture') { status('抓不到麥克風：請確認麥克風有接上，且沒有被其他程式占用。', true); }
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') status('即時辨識錯誤：' + e.error + '，改用本機 Whisper…', true), switchToWhisperNow();
   };
   rec.onend = () => { if (running && rec) { try { rec.start(); } catch {} } }; // 自動續聽
   rec.start();
+  // 監看：12 秒內有聲音卻沒有任何辨識結果，就改用本機 Whisper
+  clearTimeout(wsWatch);
+  wsWatch = setTimeout(() => { if (running && rec && !gotResult && peakLevel > 0.02) { status('Chrome 即時辨識沒有回應，改用本機 Whisper…', true); switchToWhisperNow(); } }, 12000);
+}
+async function switchToWhisperNow() {
+  if (!rec) return;
+  const r = rec; rec = null; try { r.stop(); } catch {}
+  liveNote('切換到本機 Whisper，第一次需要下載模型，請看上方進度條…');
+  try { await loadAsr(); if (running) { await startCapture(); liveNote('🎤 本機 Whisper 正在聽，請說話…'); } }
+  catch (e) { status('本機 Whisper 載入失敗：' + e.message, true); }
+}
+// 麥克風音量條：確認有收到聲音
+let meterCtx = null, meterTimer = null, peakLevel = 0;
+async function startMeter() {
+  try {
+    const ms = await navigator.mediaDevices.getUserMedia({ audio: true });
+    streams.push(ms);
+    meterCtx = new AudioContext(); await meterCtx.resume();
+    const an = meterCtx.createAnalyser(); an.fftSize = 1024; meterCtx.createMediaStreamSource(ms).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    meterTimer = setInterval(() => {
+      an.getFloatTimeDomainData(buf); let e = 0; for (const v of buf) e += v * v;
+      const lvl = Math.min(1, Math.sqrt(e / buf.length) * 8); peakLevel = Math.max(peakLevel * 0.95, lvl);
+      for (const el of [$('lvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = Math.round(lvl * 100) + '%';
+    }, 100);
+  } catch (e) { status('無法開啟麥克風：' + e.message, true); }
+}
+function stopMeter() { clearInterval(meterTimer); meterTimer = null; if (meterCtx) { meterCtx.close(); meterCtx = null; } for (const el of [$('lvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = '0'; }
+function liveNote(msg) {
+  for (const ps of [$('sSub'), $('pageSub')]) { if (ps) { ps.querySelector('.s').textContent = msg; } }
+  if (pipWin) { const s = pipWin.document.getElementById('s'); if (s) s.textContent = msg; }
 }
 function handleFinal(src) {
   const entry = addEntry(new Date()); entry.src = src; renderEntry(entry); showSub(src, '…');
@@ -471,6 +510,7 @@ async function start() {
   if (useWebSpeech()) {
     running = true; startedAt = new Date();
     startWebSpeech();
+    startMeter();
     $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
     status(`請開始說話（即時辨識）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
     if (S.asrMode === 'auto') upgradeToWhisper();
@@ -496,6 +536,9 @@ async function upgradeToWhisper() {
 }
 async function startCapture() {
   audioCtx = new AudioContext();
+  await audioCtx.resume().catch(() => {});
+  if (!meterTimer && S.audioSrc !== 'display') startMeter();
+  liveNote('🎤 正在聽，請開始說話…');
   const dest = audioCtx.createGain();
   if (S.audioSrc !== 'mic') {
     const ds = await getDisplayStream();
@@ -516,6 +559,7 @@ async function startCapture() {
 function stop() {
   running = false;
   if (rec) { const r = rec; rec = null; try { r.stop(); } catch {} }
+  clearTimeout(wsWatch); stopMeter();
   if (segBuf.length) flushSegment();
   try { proc && proc.disconnect(); } catch {}
   audioCtx && audioCtx.close(); audioCtx = null;
@@ -684,7 +728,7 @@ $('btnFloat').onclick = async () => {
 };
 async function openPip() {
   pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 3.6 + 30) });
-  pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px"><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div></div>';
+  pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px"><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div></div>';
   pipWin.document.body.style.margin = '0';
   stylePip();
   pipWin.addEventListener('pagehide', () => { pipWin = null; });
