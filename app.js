@@ -277,10 +277,17 @@ async function chromeTranslator(src, dst) {
   const key = src + '>' + dst;
   if (key in chromeTr) return chromeTr[key];
   chromeTr[key] = null;
+  const timeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('timeout'), ms))]);
   try {
     const opts = { sourceLanguage: bcp(src), targetLanguage: bcp(dst) };
-    const av = await Translator.availability(opts);
-    if (av !== 'unavailable') chromeTr[key] = await Translator.create(opts);
+    const av = await timeout(Translator.availability(opts), 3000);
+    if (av === 'available') {
+      const t = await timeout(Translator.create(opts), 5000);
+      if (t && t !== 'timeout') chromeTr[key] = t;
+    } else if (av === 'downloadable' || av === 'downloading') {
+      // 背景下載 Chrome 內建翻譯模型，下載好之前先用 NLLB，不會卡住
+      Translator.create(opts).then(t => { chromeTr[key] = t; }).catch(() => {});
+    }
   } catch { chromeTr[key] = null; }
   return chromeTr[key];
 }
