@@ -293,10 +293,11 @@ async function loadMt() {
   setModelRow('mt', { pct: 100, state: 'ok', text: '✓ 已就緒' });
 }
 async function needMt(src, dst) {
+  if (localMt) return false; // 本機翻譯模型已載入，不用再等
   if (src === 'auto') return !('Translator' in self);
   if (L(src).nllb === L(dst).nllb) return false;
   const p = chromeTrPending[src + '>' + dst];
-  if (p) { const t = await Promise.race([p, new Promise(r => setTimeout(() => r(null), 60000))]); if (t) return false; }
+  if (p) { const t = await Promise.race([p, new Promise(r => setTimeout(() => r(null), 8000))]); if (t) return false; }
   return !(await chromeTranslator(src, dst));
 }
 async function loadLocal() {
@@ -439,7 +440,7 @@ async function start() {
     if (S.asrMode === 'auto') upgradeToWhisper();
     return;
   }
-  if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
+  if (S.engine === 'local') { status(localAsr ? '準備模型中…' : '載入本機模型中（第一次會下載）…'); await loadLocal(); }
   status('模型就緒，正在開始收音…');
   await startCapture();
 }
