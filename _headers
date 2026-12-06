@@ -13,3 +13,13 @@
   X-Robots-Tag: noindex
 /preload.js
   X-Robots-Tag: noindex
+
+# 程式更新後瀏覽器一定拿到最新版（每次都向伺服器確認）
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/*.js
+  Cache-Control: no-cache
+/*.css
+  Cache-Control: no-cache
