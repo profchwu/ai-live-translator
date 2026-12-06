@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>字幕</title>
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
+#wrap{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center}
+#wrap.top{align-items:flex-start}
+#box{background:rgba(0,0,0,.78);border-radius:12px;padding:8px 22px;text-align:center;max-width:100%;box-sizing:border-box}
+#src{color:#cfd3d8;font-size:15px}
+#dst{color:#fff;font-weight:700;line-height:1.35}
+#box:empty{display:none}
+</style></head>
+<body><div id="wrap"><div id="box"><div id="src"></div><div id="dst">AI 即時翻譯已就緒</div></div></div>
+<script>
+const src = document.getElementById('src'), dst = document.getElementById('dst'), wrap = document.getElementById('wrap');
+let showSrc = true;
+function apply(c){ wrap.className = c.position === 'top' ? 'top' : ''; dst.style.fontSize = c.fontSize + 'px'; src.style.fontSize = Math.max(12, Math.round(c.fontSize*0.45)) + 'px'; showSrc = c.showSource !== false; src.style.display = showSrc ? '' : 'none'; }
+apply({ position: 'bottom', fontSize: 32 });
+window.desktop.onOverlayConfig(apply);
+window.desktop.onSubtitle(p => { src.textContent = p.source || ''; dst.textContent = p.text || ''; });
+</script></body></html>

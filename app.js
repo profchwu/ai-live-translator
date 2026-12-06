@@ -1,0 +1,604 @@
+// AI 即時翻譯工作台：線上（OpenAI 相容 API）與本機離線（Transformers.js：Whisper + NLLB）兩種引擎
+const CDN = {
+  transformers: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',
+  pdfjs: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs',
+  pdfWorker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs',
+  jszip: 'https://cdn.jsdelivr.net/npm/jszip@3.10.2/+esm',
+  tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js'
+};
+
+// 語言表：介面名稱 / ISO-639-1（線上辨識）/ Whisper 名稱（本機）/ NLLB 代碼 / Tesseract OCR 代碼
+const LANGS = [
+  { id: 'auto', name: '自動偵測' },
+  { id: 'zh-TW', name: '繁體中文', iso: 'zh', whisper: 'chinese', nllb: 'zho_Hant', ocr: 'chi_tra' },
+  { id: 'zh-CN', name: '簡體中文', iso: 'zh', whisper: 'chinese', nllb: 'zho_Hans', ocr: 'chi_sim' },
+  { id: 'en', name: '英文', iso: 'en', whisper: 'english', nllb: 'eng_Latn', ocr: 'eng' },
+  { id: 'ja', name: '日文', iso: 'ja', whisper: 'japanese', nllb: 'jpn_Jpan', ocr: 'jpn' },
+  { id: 'ko', name: '韓文', iso: 'ko', whisper: 'korean', nllb: 'kor_Hang', ocr: 'kor' },
+  { id: 'fr', name: '法文', iso: 'fr', whisper: 'french', nllb: 'fra_Latn', ocr: 'fra' },
+  { id: 'de', name: '德文', iso: 'de', whisper: 'german', nllb: 'deu_Latn', ocr: 'deu' },
+  { id: 'es', name: '西班牙文', iso: 'es', whisper: 'spanish', nllb: 'spa_Latn', ocr: 'spa' },
+  { id: 'it', name: '義大利文', iso: 'it', whisper: 'italian', nllb: 'ita_Latn', ocr: 'ita' },
+  { id: 'pt', name: '葡萄牙文', iso: 'pt', whisper: 'portuguese', nllb: 'por_Latn', ocr: 'por' },
+  { id: 'ru', name: '俄文', iso: 'ru', whisper: 'russian', nllb: 'rus_Cyrl', ocr: 'rus' },
+  { id: 'vi', name: '越南文', iso: 'vi', whisper: 'vietnamese', nllb: 'vie_Latn', ocr: 'vie' },
+  { id: 'th', name: '泰文', iso: 'th', whisper: 'thai', nllb: 'tha_Thai', ocr: 'tha' },
+  { id: 'id', name: '印尼文', iso: 'id', whisper: 'indonesian', nllb: 'ind_Latn', ocr: 'ind' },
+  { id: 'ms', name: '馬來文', iso: 'ms', whisper: 'malay', nllb: 'zsm_Latn', ocr: 'msa' },
+  { id: 'ar', name: '阿拉伯文', iso: 'ar', whisper: 'arabic', nllb: 'arb_Arab', ocr: 'ara' },
+  { id: 'hi', name: '印地文', iso: 'hi', whisper: 'hindi', nllb: 'hin_Deva', ocr: 'hin' }
+];
+const L = (id) => LANGS.find(l => l.id === id) || LANGS[0];
+
+// 模型自動挑選：以「準確度優先」排序，挑第一個 API Key 能用的
+const ASR_PREF = ['gpt-4o-transcribe', 'whisper-large-v3', 'gpt-4o-mini-transcribe', 'whisper-large-v3-turbo', 'whisper-1', 'distil-whisper-large-v3-en'];
+const LLM_PREF = ['gpt-4.1', 'gpt-4o', 'gpt-5.1-chat-latest', 'gpt-5-chat-latest', 'gpt-4.1-mini', 'gpt-4o-mini', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen3', 'qwen2.5', 'gemma3', 'llama3.1'];
+const VISION_PREF = ['gpt-4.1', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4o-mini', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'meta-llama/llama-4-scout-17b-16e-instruct', 'qwen2.5vl', 'gemma3', 'llava'];
+const NOT_LLM = /(audio|realtime|tts|transcribe|whisper|embed|image|dall|moderation|search|codex|sora|guard|computer-use|diariz)/i;
+
+const $ = (id) => document.getElementById(id);
+const desktop = window.desktop || null;
+
+// ---------------- 設定存取 ----------------
+const S = Object.assign({
+  provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
+  asrModel: '', llmModel: '', visionModel: '', models: [],
+  engine: 'online', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'display',
+  localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
+  maxSeg: 8, silenceMs: 700, vocab: '',
+  subPos: 'bottom', subSize: 32, subShowSrc: true
+}, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
+const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
+const baseUrl = () => (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, '');
+
+function status(msg, err = false) { const el = $('statusBar'); el.textContent = msg; el.classList.toggle('err', err); }
+function fillSelect(sel, items, value) {
+  sel.innerHTML = '';
+  for (const it of items) { const o = document.createElement('option'); o.value = it.value; o.textContent = it.label; sel.appendChild(o); }
+  if (value != null) sel.value = value;
+}
+
+// ---------------- 介面初始化 ----------------
+fillSelect($('srcLang'), LANGS.map(l => ({ value: l.id, label: l.name })), S.srcLang);
+fillSelect($('dstLang'), LANGS.filter(l => l.id !== 'auto').map(l => ({ value: l.id, label: l.name })), S.dstLang);
+$('srcLang').onchange = e => { S.srcLang = e.target.value; save(); };
+$('dstLang').onchange = e => { S.dstLang = e.target.value; save(); };
+$('audioSrc').value = S.audioSrc; $('audioSrc').onchange = e => { S.audioSrc = e.target.value; save(); };
+
+function setEngine(eng) {
+  S.engine = eng; save();
+  $('engOnline').classList.toggle('on', eng === 'online');
+  $('engLocal').classList.toggle('on', eng === 'local');
+  if (typeof refreshA === 'function' && document.body.classList.contains('layout-a')) refreshA();
+  status(eng === 'online' ? `線上 AI 模式：${baseUrl()}` : '本機離線模式：語音辨識與翻譯都在這台電腦上執行。');
+}
+$('engOnline').onclick = () => setEngine('online');
+$('engLocal').onclick = () => setEngine('local');
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.tabpane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
+});
+
+// 設定對話框
+const dlg = $('dlgSettings');
+$('btnSettings').onclick = () => dlg.showModal();
+$('provider').value = S.provider; $('baseUrl').value = S.baseUrl; $('apiKey').value = S.apiKey;
+$('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom');
+$('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom'); S.models = []; save(); renderModelSelects(); };
+$('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
+$('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
+for (const k of ['asrModel', 'llmModel', 'visionModel']) $(k).onchange = e => { S[k] = e.target.value; save(); };
+$('localMt').value = S.localMt; $('localMt').onchange = e => { S.localMt = e.target.value; save(); };
+$('localSummaryOnline').checked = S.localSummaryOnline; $('localSummaryOnline').onchange = e => { S.localSummaryOnline = e.target.checked; save(); };
+for (const k of ['maxSeg', 'silenceMs']) { $(k).value = S[k]; $(k).onchange = e => { S[k] = Number(e.target.value); save(); }; }
+$('vocab').value = S.vocab; $('vocab').onchange = e => { S.vocab = e.target.value; save(); };
+
+// ---------------- 線上 API ----------------
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (S.apiKey) headers.Authorization = 'Bearer ' + S.apiKey;
+  if (opts.json) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
+  const r = await fetch(baseUrl() + path, { method: opts.method || (opts.body ? 'POST' : 'GET'), headers, body: opts.body });
+  if (!r.ok) {
+    let detail = ''; try { const j = await r.json(); detail = j.error?.message || JSON.stringify(j); } catch { detail = await r.text().catch(() => ''); }
+    throw new Error(`HTTP ${r.status}：${detail.slice(0, 200)}`);
+  }
+  return r;
+}
+
+function rank(ids, prefs, filter) {
+  const cands = ids.filter(filter);
+  const score = (id) => {
+    const low = id.toLowerCase();
+    let i = prefs.findIndex(p => low === p); if (i >= 0) return i;
+    i = prefs.findIndex(p => low.startsWith(p) || low.endsWith('/' + p) || low.includes(p)); if (i >= 0) return i + 0.5;
+    return 999;
+  };
+  return cands.sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+}
+const isAsr = id => /transcribe|whisper/i.test(id) && !/diariz|tts/i.test(id);
+const isLlm = id => !NOT_LLM.test(id);
+const isVision = id => isLlm(id) && /(gpt-4o|gpt-4\.1|gpt-5|llama-4|vl|vision|llava|gemma3|pixtral|claude|gemini)/i.test(id);
+
+function renderModelSelects() {
+  const ids = S.models || [];
+  const mk = (list, cur) => {
+    const items = list.map((id, i) => ({ value: id, label: i === 0 ? `${id}（自動選用：最準）` : id }));
+    if (!items.length) items.push({ value: '', label: '（尚未檢查，或此服務沒有）' });
+    return { items, value: list.includes(cur) ? cur : (list[0] || '') };
+  };
+  const a = mk(rank(ids, ASR_PREF, isAsr), S.asrModel); fillSelect($('asrModel'), a.items, a.value); S.asrModel = a.value;
+  const b = mk(rank(ids, LLM_PREF, isLlm), S.llmModel); fillSelect($('llmModel'), b.items, b.value); S.llmModel = b.value;
+  const c = mk(rank(ids, VISION_PREF, isVision), S.visionModel); fillSelect($('visionModel'), c.items, c.value); S.visionModel = c.value;
+  save();
+}
+renderModelSelects();
+
+async function checkModels() {
+  const out = $('connResult');
+  out.textContent = '正在讀取模型清單…';
+  try {
+    const r = await api('/models'); const j = await r.json();
+    S.models = (j.data || j.models || []).map(m => m.id || m.name).filter(Boolean);
+    S.asrModel = S.llmModel = S.visionModel = ''; // 重新自動選
+    renderModelSelects();
+    const asrN = S.models.filter(isAsr).length;
+    out.innerHTML = `<span class="ok">✓ 找到 ${S.models.length} 個模型，其中語音辨識模型 ${asrN} 個。</span> 已自動選用：語音 <b>${S.asrModel || '無'}</b>、翻譯 <b>${S.llmModel || '無'}</b>。`;
+    if (!asrN) out.innerHTML += '<br><span class="bad">這個服務沒有語音辨識模型，請改用本機語音辨識（本機模式），翻譯與摘要可繼續用這個服務。</span>';
+    return true;
+  } catch (e) { out.innerHTML = `<span class="bad">✗ 無法讀取模型：${e.message}</span>`; return false; }
+}
+$('btnCheckModels').onclick = checkModels;
+
+$('btnTestConn').onclick = async () => {
+  const out = $('connResult');
+  const t0 = performance.now();
+  if (!S.models.length && !(await checkModels())) return;
+  const lines = [`<span class="ok">✓ 連線成功（${Math.round(performance.now() - t0)} ms）</span>`];
+  try {
+    if (S.llmModel) {
+      const t = await chat([{ role: 'user', content: 'Reply with the single word: OK' }], S.llmModel);
+      lines.push(`<span class="ok">✓ 翻譯模型 ${S.llmModel} 回應：${t.slice(0, 20)}</span>`);
+    }
+  } catch (e) { lines.push(`<span class="bad">✗ 翻譯模型測試失敗：${e.message}</span>`); }
+  try {
+    if (S.asrModel) {
+      await transcribeOnline(new Float32Array(16000), 'auto');
+      lines.push(`<span class="ok">✓ 語音模型 ${S.asrModel} 可以使用</span>`);
+    }
+  } catch (e) { lines.push(`<span class="bad">✗ 語音模型測試失敗：${e.message}</span>`); }
+  out.innerHTML = lines.join('<br>');
+};
+
+async function chat(messages, model) {
+  const body = { model, messages };
+  if (/^gpt-5(?!.*chat)/i.test(model)) body.reasoning_effort = 'minimal';
+  const r = await api('/chat/completions', { json: body });
+  const j = await r.json();
+  return (j.choices?.[0]?.message?.content || '').trim();
+}
+
+function wavBlob(samples, rate = 16000) {
+  const buf = new ArrayBuffer(44 + samples.length * 2); const v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) { const s = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function transcribeOnline(samples, srcId) {
+  if (!S.asrModel) throw new Error('沒有可用的語音辨識模型，請到設定按「檢查可用模型」。');
+  const fd = new FormData();
+  fd.append('file', wavBlob(samples), 'audio.wav');
+  fd.append('model', S.asrModel);
+  const lang = L(srcId).iso; if (lang) fd.append('language', lang);
+  const prompt = [S.vocab, lastSourceText()].filter(Boolean).join('。').slice(-400);
+  if (prompt) fd.append('prompt', prompt);
+  fd.append('response_format', 'json');
+  const r = await api('/audio/transcriptions', { body: fd });
+  const j = await r.json();
+  return (j.text || '').trim();
+}
+
+async function translateOnline(text, srcId, dstId) {
+  const ctx = entries.slice(-3, -1).map(e => e.src).join('\n');
+  const sys = `You are a professional real-time interpreter. Translate the user's text into ${L(dstId).name} (${dstId}). ` +
+    (srcId !== 'auto' ? `The source language is ${L(srcId).name}. ` : '') +
+    'Output ONLY the translation, no notes, no quotes. Keep names and technical terms accurate.' +
+    (S.vocab ? ` Glossary / proper nouns: ${S.vocab}.` : '') +
+    (ctx ? `\nPrevious context (do not translate):\n${ctx}` : '');
+  return chat([{ role: 'system', content: sys }, { role: 'user', content: text }], S.llmModel);
+}
+
+// ---------------- 本機離線（Transformers.js） ----------------
+let tf = null, localAsr = null, localMt = null, localAsrId = '';
+async function hasWebGPU() { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; } }
+(async () => {
+  const gpu = await hasWebGPU();
+  // 準確度優先：有 WebGPU 就預設 large-v3-turbo，沒有就 small
+  if (!S.localAsr) { S.localAsr = gpu ? 'onnx-community/whisper-large-v3-turbo' : 'onnx-community/whisper-small'; save(); }
+  $('localAsr').value = S.localAsr;
+  $('gpuInfo').textContent = gpu ? ' 偵測到 GPU 加速（WebGPU）。' : ' 沒有偵測到 WebGPU，將用 CPU 執行，建議選 small 或 base。';
+})();
+$('localAsr').onchange = e => { S.localAsr = e.target.value; save(); };
+
+async function loadLocal() {
+  const out = $('localResult');
+  tf = tf || await import(CDN.transformers);
+  tf.env.allowLocalModels = false;
+  const gpu = await hasWebGPU();
+  const progress = (label) => (p) => { if (p.status === 'progress' && p.total) out.textContent = `${label}下載中：${p.file} ${Math.round(p.loaded / p.total * 100)}%`; };
+  if (!localAsr || localAsrId !== S.localAsr) {
+    out.textContent = '載入語音辨識模型…';
+    let dtype = 'q8';
+    if (gpu) {
+      const ad = await navigator.gpu.requestAdapter();
+      const f16 = ad.features.has('shader-f16');
+      dtype = { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
+    }
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progress('語音模型') });
+    localAsrId = S.localAsr;
+  }
+  if (!localMt) {
+    out.textContent = '載入翻譯模型…';
+    localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progress('翻譯模型') });
+  }
+  out.innerHTML = '<span class="ok">✓ 本機模型已就緒，可離線使用。</span>';
+}
+$('btnLoadLocal').onclick = () => loadLocal().catch(e => { $('localResult').innerHTML = `<span class="bad">✗ ${e.message}</span>`; });
+
+function guessLang(text) {
+  if (/[぀-ヿ]/.test(text)) return 'ja';
+  if (/[가-힯]/.test(text)) return 'ko';
+  if (/[一-鿿]/.test(text)) return /[们这说来时个为]/.test(text) ? 'zh-CN' : 'zh-TW';
+  if (/[฀-๿]/.test(text)) return 'th';
+  if (/[Ѐ-ӿ]/.test(text)) return 'ru';
+  if (/[؀-ۿ]/.test(text)) return 'ar';
+  if (/[ऀ-ॿ]/.test(text)) return 'hi';
+  return 'en';
+}
+async function transcribeLocal(samples, srcId) {
+  if (!localAsr) await loadLocal();
+  const opts = { task: 'transcribe' };
+  if (L(srcId).whisper) opts.language = L(srcId).whisper;
+  const r = await localAsr(samples, opts);
+  return (r.text || '').trim();
+}
+async function translateLocal(text, srcId, dstId) {
+  if (!localMt) await loadLocal();
+  const src = srcId === 'auto' ? guessLang(text) : srcId;
+  if (L(src).nllb === L(dstId).nllb) return text;
+  const r = await localMt(text, { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
+  return (r[0]?.translation_text || '').trim();
+}
+
+// ---------------- 擷取聲音並自動斷句 ----------------
+let audioCtx = null, proc = null, streams = [], displayStream = null, running = false;
+let segBuf = [], preRoll = [], voicedMs = 0, silentMs = 0, inSpeech = false, noise = 0.005;
+const queue = []; let busy = false;
+
+async function getDisplayStream() {
+  if (displayStream && displayStream.active) return displayStream;
+  if (desktop) await pickDesktopSource();
+  displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  $('screenVideo').srcObject = displayStream; $('screenVideo').classList.add('on'); $('stageHint').classList.add('hidden');
+  displayStream.getVideoTracks()[0].addEventListener('ended', () => { $('screenVideo').classList.remove('on'); $('stageHint').classList.remove('hidden'); displayStream = null; });
+  return displayStream;
+}
+function pickDesktopSource() {
+  return new Promise(async (resolve) => {
+    const list = await desktop.listSources(); const box = $('sourceList'); box.innerHTML = '';
+    for (const s of list) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = `<img alt="" src="${s.thumb}"><span></span>`; b.querySelector('span').textContent = s.name;
+      b.onclick = async () => { await desktop.chooseSource(s.id); $('dlgSources').close(); resolve(); };
+      box.appendChild(b);
+    }
+    $('dlgSources').showModal();
+    $('dlgSources').addEventListener('close', () => resolve(), { once: true });
+  });
+}
+$('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法擷取畫面：' + e.message, true));
+
+async function start() {
+  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { dlg.showModal(); status('請先輸入 API Key，或切換成「本機離線」。', true); return; }
+  if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
+  audioCtx = new AudioContext();
+  const dest = audioCtx.createGain();
+  if (S.audioSrc !== 'mic') {
+    const ds = await getDisplayStream();
+    if (!ds.getAudioTracks().length) throw new Error('分享的畫面沒有聲音。請重新選擇，並勾選「分享分頁音訊／系統音訊」。');
+    audioCtx.createMediaStreamSource(new MediaStream(ds.getAudioTracks())).connect(dest);
+  }
+  if (S.audioSrc !== 'display') {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    streams.push(mic); audioCtx.createMediaStreamSource(mic).connect(dest);
+  }
+  proc = audioCtx.createScriptProcessor(4096, 1, 1);
+  dest.connect(proc); proc.connect(audioCtx.destination); // 輸出為靜音，不會回授
+  proc.onaudioprocess = (ev) => { onAudio(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate); ev.outputBuffer.getChannelData(0).fill(0); };
+  running = true; startedAt = new Date();
+  $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
+  status(`辨識中（${S.engine === 'online' ? '線上 ' + S.asrModel : '本機 ' + S.localAsr.split('/')[1]}）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+}
+function stop() {
+  running = false;
+  if (segBuf.length) flushSegment();
+  try { proc && proc.disconnect(); } catch {}
+  audioCtx && audioCtx.close(); audioCtx = null;
+  streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = [];
+  $('btnStart').textContent = '● 開始'; $('btnStart').classList.remove('rec');
+  status('已停止。可以存成 .txt 或產生 AI 摘要。');
+}
+$('btnStart').onclick = () => (running ? stop() : start().catch(e => { status('無法開始：' + e.message, true); stop(); }));
+
+function downsample(input, rate) {
+  if (rate === 16000) return Float32Array.from(input);
+  const ratio = rate / 16000, len = Math.floor(input.length / ratio), out = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(input.length, Math.floor((i + 1) * ratio)); let s = 0;
+    for (let j = a; j < b; j++) s += input[j]; out[i] = s / Math.max(1, b - a);
+  }
+  return out;
+}
+function onAudio(raw, rate) {
+  if (!running) return;
+  const x = downsample(raw, rate);
+  let e = 0; for (let i = 0; i < x.length; i++) e += x[i] * x[i];
+  const rms = Math.sqrt(e / x.length), ms = x.length / 16;
+  const thr = Math.max(0.008, noise * 3);
+  const speech = rms > thr;
+  if (!speech) noise = noise * 0.95 + rms * 0.05;
+  if (speech) { if (!inSpeech) { inSpeech = true; segBuf = preRoll.slice(); } voicedMs += ms; silentMs = 0; }
+  else if (inSpeech) silentMs += ms;
+  if (inSpeech) segBuf.push(x); else { preRoll.push(x); if (preRoll.length > 4) preRoll.shift(); }
+  const segMs = segBuf.reduce((n, a) => n + a.length, 0) / 16;
+  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || segMs >= S.maxSeg * 1000)) flushSegment();
+}
+function flushSegment() {
+  const total = segBuf.reduce((n, a) => n + a.length, 0);
+  const keep = voicedMs >= 400;
+  if (keep) { const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; } queue.push({ samples: all, at: new Date() }); }
+  segBuf = []; voicedMs = 0; silentMs = 0; inSpeech = false;
+  pump();
+}
+
+// Whisper 在無聲時常見的幻覺句子
+const HALLU = [/^(thank you|thanks) for watching/i, /字幕由.*提供/, /請不吝點贊|订阅|訂閱.*頻道/, /^\W*$/, /^(you|ok)\.?$/i, /ご視聴ありがとう/];
+async function pump() {
+  if (busy) return; busy = true;
+  while (queue.length) {
+    const item = queue.shift();
+    const entry = addEntry(item.at);
+    try {
+      const src = S.engine === 'online' ? await transcribeOnline(item.samples, S.srcLang) : await transcribeLocal(item.samples, S.srcLang);
+      if (!src || HALLU.some(r => r.test(src))) { removeEntry(entry); continue; }
+      entry.src = src; renderEntry(entry); showSub(src, '…');
+      const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
+      let dst;
+      if (L(srcGuess).nllb === L(S.dstLang).nllb) dst = src;
+      else if (S.engine === 'online') dst = await translateOnline(src, S.srcLang, S.dstLang);
+      else dst = await translateLocal(src, S.srcLang, S.dstLang);
+      entry.dst = dst; entry.pending = false; renderEntry(entry); showSub(src, dst);
+    } catch (e) {
+      entry.dst = '（錯誤：' + e.message + '）'; entry.pending = false; renderEntry(entry);
+      status('辨識或翻譯失敗：' + e.message, true);
+    }
+  }
+  busy = false;
+}
+
+// ---------------- 逐字稿 ----------------
+let entries = []; let startedAt = null;
+const lastSourceText = () => entries.filter(e => e.src).slice(-1)[0]?.src || '';
+const fmtTime = d => d.toTimeString().slice(0, 8);
+function addEntry(at) {
+  const e = { at, src: '', dst: '辨識中…', pending: true, el: document.createElement('div') };
+  e.el.className = 'seg-item'; entries.push(e); $('transcript').appendChild(e.el); renderEntry(e); return e;
+}
+function removeEntry(e) { e.el.remove(); entries = entries.filter(x => x !== e); }
+function renderEntry(e) {
+  e.el.innerHTML = '<span class="t"></span><span class="s"></span><span class="d"></span>';
+  e.el.querySelector('.t').textContent = fmtTime(e.at);
+  e.el.querySelector('.s').textContent = e.src;
+  const d = e.el.querySelector('.d'); d.textContent = e.dst; d.classList.toggle('pending', e.pending);
+  const box = $('transcript'); box.scrollTop = box.scrollHeight;
+}
+$('btnClear').onclick = () => { if (confirmClear()) { entries = []; $('transcript').innerHTML = ''; } };
+function confirmClear() { return entries.length === 0 || window.confirm('確定清除目前的逐字稿？'); }
+
+function transcriptText() {
+  const head = `AI 即時翻譯逐字稿\n日期：${(startedAt || new Date()).toLocaleString()}\n${L(S.srcLang).name} → ${L(S.dstLang).name}\n\n`;
+  return head + entries.filter(e => e.src).map(e => `[${fmtTime(e.at)}]\n${e.src}\n${e.dst}\n`).join('\n');
+}
+async function saveText(name, text) {
+  if (desktop) { const p = await desktop.saveText(name, text); if (p) status('已儲存：' + p); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+$('btnSaveTxt').onclick = () => saveText(`逐字稿-${stamp()}.txt`, transcriptText());
+$('btnSaveAll').onclick = () => saveText(`逐字稿與摘要-${stamp()}.txt`, transcriptText() + '\n\n==== AI 整理分析 ====\n' + $('summary').textContent);
+
+// ---------------- AI 整理分析 ----------------
+async function summarize() {
+  const body = entries.filter(e => e.src).map(e => `[${fmtTime(e.at)}] ${e.src}`).join('\n');
+  if (!body) { $('summary').textContent = '目前還沒有逐字稿內容。'; return; }
+  if (S.engine === 'local' && !S.localSummaryOnline) { $('summary').textContent = '本機模式下的摘要需要一個 LLM。請在設定中把服務設為 Ollama（本機）或線上 API，並勾選「摘要仍使用線上模型」。'; return; }
+  if (!S.llmModel) { $('summary').textContent = '請先到設定按「檢查可用模型」，選好翻譯／摘要模型。'; return; }
+  $('summary').textContent = 'AI 整理中…';
+  const sys = `你是專業的會議記錄整理助理。請用${L(S.dstLang).name}整理以下逐字稿，格式：\n【主題】一句話\n【重點摘要】條列\n【決議事項】條列（沒有就寫「無」）\n【待辦事項】條列，含負責人與期限（逐字稿沒提到就寫「未提及」）\n【關鍵詞】\n不要編造逐字稿沒有的內容。`;
+  try { $('summary').textContent = await chat([{ role: 'system', content: sys }, { role: 'user', content: body.slice(-60000) }], S.llmModel); $('summary').classList.remove('muted'); }
+  catch (e) { $('summary').textContent = '摘要失敗：' + e.message; }
+}
+$('btnSummary').onclick = summarize;
+setInterval(() => { if ($('autoSummary').checked && running) summarize(); }, 120000);
+
+// ---------------- 字幕：頁面內、桌面浮動（Electron）、瀏覽器子母畫面 ----------------
+let pipWin = null;
+$('subPos').value = S.subPos; $('subSize').value = S.subSize; $('subSizeVal').textContent = S.subSize; $('subShowSrc').checked = S.subShowSrc;
+function applySubCfg() {
+  $('subSizeVal').textContent = S.subSize; save();
+  for (const ps of [$('pageSub'), $('previewSubA')]) { ps.classList.toggle('top', S.subPos === 'top'); ps.querySelector('.d').style.fontSize = Math.round(S.subSize * 0.7) + 'px'; ps.querySelector('.s').style.display = S.subShowSrc ? '' : 'none'; }
+  if (desktop) desktop.setOverlay({ position: S.subPos, fontSize: S.subSize, showSource: S.subShowSrc, visible: true });
+  if (pipWin) stylePip();
+}
+$('subPos').onchange = e => { S.subPos = e.target.value; applySubCfg(); };
+$('subSize').oninput = e => { S.subSize = Number(e.target.value); applySubCfg(); };
+$('subShowSrc').onchange = e => { S.subShowSrc = e.target.checked; applySubCfg(); };
+applySubCfg();
+
+function showSub(src, dst) {
+  for (const ps of [$('pageSub'), $('previewSubA')]) { ps.style.display = 'block'; ps.querySelector('.s').textContent = src; ps.querySelector('.d').textContent = dst; }
+  if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? src : '', text: dst });
+  if (pipWin) { pipWin.document.getElementById('s').textContent = S.subShowSrc ? src : ''; pipWin.document.getElementById('d').textContent = dst; }
+}
+function stylePip() {
+  const d = pipWin.document;
+  d.getElementById('w').style.alignItems = S.subPos === 'top' ? 'flex-start' : 'flex-end';
+  d.getElementById('d').style.fontSize = S.subSize + 'px';
+  d.getElementById('s').style.fontSize = Math.max(12, Math.round(S.subSize * 0.45)) + 'px';
+}
+$('btnFloat').onclick = async () => {
+  if (desktop) { desktop.setOverlay({ visible: true }); status('桌面浮動字幕已開啟（永遠在最上層、滑鼠可穿透）。'); return; }
+  if (!('documentPictureInPicture' in window)) { status('這個瀏覽器不支援浮動視窗，請用 Chrome 或 Edge，或改用桌面版。', true); return; }
+  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.7), height: Math.round(S.subSize * 3.6 + 30) });
+  pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px"><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div></div>';
+  pipWin.document.body.style.margin = '0';
+  stylePip();
+  pipWin.addEventListener('pagehide', () => { pipWin = null; });
+  status('浮動字幕視窗已開啟，會一直在最上層；可把它拖到螢幕最上方或最下方。');
+};
+
+// ---------------- 三種介面切換（A 控制中心 / B 極簡工具列 / C 工作台） ----------------
+const LAYOUT_NAME = { a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
+let prevLayout = 'c';
+function setLayout(k) {
+  const wasMini = document.body.classList.contains('mini');
+  if (S.layout !== 'b') prevLayout = S.layout;
+  S.layout = k; save();
+  document.body.classList.toggle('layout-a', k === 'a');
+  document.body.classList.toggle('mini', k === 'b');
+  $('btnLayout').textContent = '介面：' + LAYOUT_NAME[k];
+  $('btnExpand').classList.toggle('hidden', k !== 'b');
+  document.querySelectorAll('.lay').forEach(b => b.classList.toggle('cur', b.dataset.layout === k));
+  // 字幕設定：A 放在控制中心卡片裡，其他放在左欄下方
+  (k === 'a' ? $('aSubHost') : document.querySelector('.left')).appendChild(document.querySelector('.subcfg'));
+  if (desktop && (k === 'b') !== wasMini) desktop.setMini(k === 'b');
+  if (k === 'b' && !desktop) status('網頁版的 B 介面只會收合畫面；要讓工具列浮在所有視窗最上層，請使用桌面版。');
+  if (k === 'a') refreshA();
+}
+$('btnLayout').onclick = () => $('dlgLayout').showModal();
+$('btnExpand').onclick = () => setLayout(prevLayout === 'b' ? 'c' : prevLayout);
+document.querySelectorAll('.lay').forEach(b => b.onclick = () => { setLayout(b.dataset.layout); $('dlgLayout').close(); });
+
+function refreshA() {
+  $('aEngine').innerHTML = S.engine === 'online'
+    ? `引擎：線上 AI（${baseUrl()}）<br>語音模型：<b>${S.asrModel || '尚未檢查'}</b><br>翻譯模型：<b>${S.llmModel || '尚未檢查'}</b>`
+    : `引擎：本機離線<br>語音模型：<b>${(S.localAsr || '').split('/')[1] || ''}</b><br>翻譯模型：<b>NLLB-200</b>`;
+}
+$('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
+$('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
+$('aOpen').onclick = () => dlg.showModal();
+dlg.addEventListener('close', refreshA);
+
+// ---------------- 左右大小拖曳 ----------------
+const layoutEl = document.querySelector('.layout'), splitter = $('splitter');
+function setLeftW(p) { S.leftW = Math.max(25, Math.min(80, p)); layoutEl.style.setProperty('--leftW', S.leftW + '%'); save(); }
+setLeftW(S.leftW);
+splitter.addEventListener('pointerdown', (e) => {
+  splitter.setPointerCapture(e.pointerId); splitter.classList.add('drag'); document.body.classList.add('dragging');
+  const move = (ev) => { const r = layoutEl.getBoundingClientRect(); setLeftW((ev.clientX - r.left - 20) / (r.width - 40) * 100); };
+  const up = () => { splitter.classList.remove('drag'); document.body.classList.remove('dragging'); splitter.removeEventListener('pointermove', move); splitter.removeEventListener('pointerup', up); };
+  splitter.addEventListener('pointermove', move); splitter.addEventListener('pointerup', up);
+});
+splitter.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') setLeftW(S.leftW - 3); if (e.key === 'ArrowRight') setLeftW(S.leftW + 3); });
+
+// ---------------- 螢幕文字翻譯 ----------------
+let tesseract = null;
+$('btnOcr').onclick = async () => {
+  const out = $('ocrOut'); out.classList.remove('hidden');
+  try {
+    const ds = await getDisplayStream(); const v = $('screenVideo');
+    if (!v.videoWidth) await new Promise(r => v.onloadedmetadata = r);
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    out.textContent = '辨識畫面文字中…';
+    if (S.engine === 'online') {
+      if (!S.visionModel) throw new Error('沒有可讀圖片的模型，請到設定檢查模型，或切換本機模式。');
+      const text = await chat([{ role: 'user', content: [
+        { type: 'text', text: `請讀出這張螢幕截圖中主要內容區的文字（忽略選單、工具列），並翻譯成${L(S.dstLang).name}。格式：每段先寫原文，下一行寫譯文。` },
+        { type: 'image_url', image_url: { url: c.toDataURL('image/jpeg', 0.85) } }] }], S.visionModel);
+      out.innerHTML = ''; const p = document.createElement('div'); p.style.whiteSpace = 'pre-wrap'; p.textContent = text; out.appendChild(p);
+    } else {
+      tesseract = tesseract || await import(CDN.tesseract);
+      const T = tesseract.default || tesseract;
+      const lang = S.srcLang === 'auto' ? 'eng+chi_tra+jpn' : L(S.srcLang).ocr;
+      const r = await T.recognize(c, lang);
+      const paras = r.data.text.split(/\n\s*\n/).map(s => s.replace(/\n/g, ' ').trim()).filter(Boolean);
+      out.innerHTML = '';
+      for (const para of paras) {
+        const row = document.createElement('div'); row.className = 'docpage';
+        row.innerHTML = '<div class="s"></div><div class="d">翻譯中…</div>'; row.querySelector('.s').textContent = para; out.appendChild(row);
+        row.querySelector('.d').textContent = await translateLocal(para, S.srcLang, S.dstLang);
+      }
+    }
+  } catch (e) { out.textContent = '失敗：' + e.message; }
+};
+
+// ---------------- PPT / PDF 文件翻譯 ----------------
+let docPages = [], docResult = [];
+$('docFile').onchange = async (ev) => {
+  const f = ev.target.files[0]; if (!f) return;
+  $('docOut').innerHTML = ''; $('docProgress').textContent = '讀取文件中…'; docPages = []; docResult = [];
+  try {
+    if (/\.pdf$/i.test(f.name)) {
+      const pdfjs = await import(CDN.pdfjs); pdfjs.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
+      const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const pg = await pdf.getPage(i); const tc = await pg.getTextContent();
+        let text = ''; for (const it of tc.items) text += it.str + (it.hasEOL ? '\n' : ' ');
+        docPages.push({ title: `第 ${i} 頁`, text: text.replace(/[ \t]+/g, ' ').trim() });
+      }
+    } else if (/\.pptx$/i.test(f.name)) {
+      const JSZip = (await import(CDN.jszip)).default; const zip = await JSZip.loadAsync(await f.arrayBuffer());
+      const slides = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]));
+      for (const [i, n] of slides.entries()) {
+        const xml = new DOMParser().parseFromString(await zip.file(n).async('string'), 'application/xml');
+        const paras = [...xml.getElementsByTagNameNS('*', 'p')].map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')).filter(s => s.trim());
+        docPages.push({ title: `投影片 ${i + 1}`, text: paras.join('\n') });
+      }
+    } else throw new Error('只支援 .pdf 和 .pptx（舊版 .ppt 請先另存為 .pptx）');
+    $('docProgress').textContent = `共 ${docPages.length} 頁，按「翻譯整份文件」開始。`;
+    $('btnDocTranslate').disabled = false;
+    for (const p of docPages) addDocRow(p, '');
+  } catch (e) { $('docProgress').textContent = '讀取失敗：' + e.message; }
+};
+function addDocRow(p, dst) {
+  const row = document.createElement('div'); row.className = 'docpage';
+  row.innerHTML = '<h3></h3><div class="s"></div><div class="d"></div>';
+  row.querySelector('h3').textContent = p.title; row.querySelector('.s').textContent = p.text || '（此頁沒有文字）'; row.querySelector('.d').textContent = dst;
+  $('docOut').appendChild(row); p.row = row;
+}
+$('btnDocTranslate').onclick = async () => {
+  $('btnDocTranslate').disabled = true; docResult = [];
+  for (const [i, p] of docPages.entries()) {
+    $('docProgress').textContent = `翻譯中 ${i + 1} / ${docPages.length}…`;
+    const d = p.row.querySelector('.d'); d.textContent = '翻譯中…';
+    try {
+      let t = '';
+      if (p.text) {
+        if (S.engine === 'online') t = await translateOnline(p.text, S.srcLang, S.dstLang);
+        else { const parts = []; for (const line of p.text.split('\n').filter(s => s.trim())) parts.push(await translateLocal(line, S.srcLang, S.dstLang)); t = parts.join('\n'); }
+      }
+      d.textContent = t; docResult.push(`## ${p.title}\n${p.text}\n\n${t}\n`);
+    } catch (e) { d.textContent = '失敗：' + e.message; }
+  }
+  $('docProgress').textContent = '翻譯完成。'; $('btnDocTranslate').disabled = false; $('btnDocSave').disabled = false;
+};
+$('btnDocSave').onclick = () => saveText(`文件翻譯-${stamp()}.txt`, docResult.join('\n'));
+
+setEngine(S.engine);
+setLayout(new URLSearchParams(location.search).get('layout') || S.layout || 'c');

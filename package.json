@@ -1,0 +1,13 @@
+{
+  "name": "ai-live-translator",
+  "version": "0.1.0",
+  "description": "AI 即時多國語言翻譯（桌面浮動字幕 / 網頁版）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "npx --yes http-server -p 8080 -c-1 ."
+  },
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}

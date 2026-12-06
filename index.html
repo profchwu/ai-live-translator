@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 即時翻譯工作台</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>AI 即時翻譯工作台</h1>
+  <div class="grow"></div>
+  <label class="inline">辨識語言 <select id="srcLang"></select></label>
+  <span class="arrow" aria-hidden="true">→</span>
+  <label class="inline">輸出語言 <select id="dstLang"></select></label>
+  <div class="seg" role="group" aria-label="引擎">
+    <button id="engOnline" class="on">線上 AI</button>
+    <button id="engLocal">本機離線</button>
+  </div>
+  <button id="btnSettings" class="ghost">設定</button>
+  <button id="btnStart" class="primary">● 開始</button>
+  <button id="btnLayout" class="ghost">介面：C 工作台</button>
+  <button id="btnExpand" class="ghost hidden">展開</button>
+</header>
+
+<div id="statusBar" class="status">尚未開始。請先到「設定」輸入 API Key，或切換成「本機離線」。</div>
+
+<main class="layout">
+  <section class="left">
+    <div id="panelA" class="panelA">
+      <div class="cardsA">
+        <section class="card">
+          <h2>連線與模型</h2>
+          <div id="aEngine" class="small"></div>
+          <div class="row">
+            <button id="aCheck" class="ghost sm">檢查可用模型</button>
+            <button id="aTest" class="ghost sm">測試連線</button>
+            <button id="aOpen" class="ghost sm">API Key 設定</button>
+          </div>
+          <div id="aResult" class="small"></div>
+        </section>
+        <section class="card" id="aSubHost">
+          <h2>字幕設定</h2>
+        </section>
+      </div>
+      <div class="previewA">
+        <div class="muted small">桌面預覽（字幕永遠浮在最上層）</div>
+        <div id="previewSubA" class="pagesub" style="display:block"><div class="s"></div><div class="d">字幕會出現在這裡</div></div>
+      </div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="screen" class="active">螢幕擷取（Meet／Word／PPT）</button>
+      <button role="tab" data-tab="doc">上傳 PPT／PDF</button>
+    </div>
+
+    <div id="tab-screen" class="tabpane active">
+      <div class="stage">
+        <video id="screenVideo" autoplay muted playsinline></video>
+        <div id="stageHint" class="hint">按「選擇畫面」分享 Google Meet、PDF、Word 或 PPT 視窗；<br>按「開始」後會辨識該畫面的聲音並即時翻譯。</div>
+        <div id="pageSub" class="pagesub"><div class="s"></div><div class="d"></div></div>
+      </div>
+      <div class="row">
+        <button id="btnPickScreen" class="ghost">選擇畫面</button>
+        <button id="btnOcr" class="ghost">翻譯目前畫面上的文字</button>
+        <span class="muted small" id="ocrHint">（線上模式用 AI 視覺模型；本機模式用 OCR＋本機翻譯）</span>
+      </div>
+      <div id="ocrOut" class="docout hidden"></div>
+    </div>
+
+    <div id="tab-doc" class="tabpane">
+      <div class="row">
+        <input type="file" id="docFile" accept=".pdf,.pptx">
+        <button id="btnDocTranslate" class="ghost" disabled>翻譯整份文件</button>
+        <button id="btnDocSave" class="ghost" disabled>存成 .txt</button>
+      </div>
+      <div id="docProgress" class="muted small"></div>
+      <div id="docOut" class="docout"></div>
+    </div>
+
+    <div class="subcfg">
+      <span>浮動字幕：</span>
+      <label class="inline">位置
+        <select id="subPos"><option value="bottom">螢幕最下方</option><option value="top">螢幕最上方</option></select>
+      </label>
+      <label class="inline">字體 <input type="range" id="subSize" min="16" max="72" value="32"> <span id="subSizeVal">32</span>px</label>
+      <label class="inline"><input type="checkbox" id="subShowSrc" checked> 顯示原文</label>
+      <button id="btnFloat" class="ghost">開啟浮動字幕</button>
+    </div>
+  </section>
+
+  <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="拖曳調整左右大小" tabindex="0"></div>
+  <aside class="right">
+    <section class="card grow-card">
+      <div class="cardhead">
+        <h2>即時逐字稿</h2>
+        <div class="grow"></div>
+        <button id="btnClear" class="ghost sm">清除</button>
+        <button id="btnSaveTxt" class="ghost sm">存成 .txt</button>
+      </div>
+      <div id="transcript" class="transcript" aria-live="polite"></div>
+    </section>
+    <section class="card">
+      <div class="cardhead">
+        <h2>AI 整理分析</h2>
+        <div class="grow"></div>
+        <label class="inline small"><input type="checkbox" id="autoSummary"> 每 2 分鐘自動更新</label>
+        <button id="btnSummary" class="primary sm">產生摘要</button>
+      </div>
+      <div id="summary" class="summary muted">講完或過程中按「產生摘要」，AI 會整理重點、決議與待辦。</div>
+      <div class="row"><button id="btnSaveAll" class="ghost sm">逐字稿＋摘要一起存檔</button></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="dlgSettings">
+  <form method="dialog" class="settings">
+    <h2>設定</h2>
+
+    <fieldset>
+      <legend>基本</legend>
+      <label>聲音來源
+        <select id="audioSrc">
+          <option value="display">分享畫面的聲音（Google Meet、影片、簡報）</option>
+          <option value="mic">麥克風（現場演講）</option>
+          <option value="both">兩者</option>
+        </select>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>線上 AI（OpenAI 相容 API）</legend>
+      <label>服務
+        <select id="provider">
+          <option value="https://api.openai.com/v1">OpenAI</option>
+          <option value="https://api.groq.com/openai/v1">Groq（Whisper 免費額度）</option>
+          <option value="http://localhost:11434/v1">Ollama（本機 LLM，只用於翻譯/摘要）</option>
+          <option value="custom">自訂網址</option>
+        </select>
+      </label>
+      <label id="customUrlWrap" class="hidden">API 網址 <input id="baseUrl" placeholder="https://.../v1"></label>
+      <label>API Key <input id="apiKey" type="password" autocomplete="off" placeholder="sk-..."></label>
+      <div class="row">
+        <button type="button" id="btnCheckModels" class="ghost">檢查可用模型</button>
+        <button type="button" id="btnTestConn" class="ghost">測試連線</button>
+      </div>
+      <div id="connResult" class="muted small"></div>
+      <label>語音辨識模型（自動選最準、可用的）<select id="asrModel"></select></label>
+      <label>翻譯／摘要模型（自動選最準、可用的）<select id="llmModel"></select></label>
+      <label>畫面文字辨識模型（需支援圖片）<select id="visionModel"></select></label>
+      <p class="muted small">API Key 只存在這台電腦的瀏覽器儲存區，不會上傳到其他地方。</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>本機離線模式（不需上網分析）</legend>
+      <label>語音辨識模型
+        <select id="localAsr">
+          <option value="onnx-community/whisper-large-v3-turbo">Whisper large-v3-turbo（最準，建議有獨立顯卡）</option>
+          <option value="onnx-community/whisper-small">Whisper small（準確與速度平衡）</option>
+          <option value="onnx-community/whisper-base">Whisper base（較快）</option>
+          <option value="onnx-community/whisper-tiny">Whisper tiny（最快，準度低）</option>
+        </select>
+      </label>
+      <label>翻譯模型
+        <select id="localMt">
+          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言）</option>
+        </select>
+      </label>
+      <div class="row">
+        <button type="button" id="btnLoadLocal" class="ghost">先下載並載入本機模型</button>
+      </div>
+      <div id="localResult" class="muted small">第一次使用會下載模型（約數百 MB 至 1.5 GB），之後可完全離線使用。<span id="gpuInfo"></span></div>
+      <label class="inline"><input type="checkbox" id="localSummaryOnline" checked> 本機模式下，摘要仍使用上方的線上（或 Ollama）模型</label>
+    </fieldset>
+
+    <fieldset>
+      <legend>辨識細節</legend>
+      <label>每段最長秒數 <input id="maxSeg" type="number" min="3" max="20" value="8"></label>
+      <label>靜音多久就斷句（毫秒）<input id="silenceMs" type="number" min="300" max="3000" value="700"></label>
+      <label>專有名詞提示（可提高準確度，用逗號分隔）<input id="vocab" placeholder="例如：NTHU, Transformer, 王小明"></label>
+    </fieldset>
+
+    <div class="row end">
+      <button value="close" class="primary">完成</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgLayout">
+  <form method="dialog">
+    <h2>選擇介面</h2>
+    <p class="muted small">三種介面功能都一樣，只是畫面排法不同，隨時可以切換。</p>
+    <div class="layouts">
+      <button type="button" data-layout="c" class="lay">
+        <div class="thumb tc"><i class="sc"></i><i class="tr"></i><i class="sm"></i><b></b></div>
+        <strong>C 工作台（預設）</strong>
+        <span>左邊看畫面或 PPT／PDF，右邊是逐字稿與 AI 摘要。適合開會、上課做紀錄。</span>
+      </button>
+      <button type="button" data-layout="a" class="lay">
+        <div class="thumb ta"><i class="nav"></i><i class="c1"></i><i class="c2"></i><i class="pv"></i><b></b></div>
+        <strong>A 控制中心</strong>
+        <span>深色面板，連線、模型、字幕設定一目了然。適合第一次設定或調整。</span>
+      </button>
+      <button type="button" data-layout="b" class="lay">
+        <div class="thumb tb"><i class="bar"></i><b></b></div>
+        <strong>B 極簡工具列</strong>
+        <span>只剩一列浮動工具列＋字幕，不擋畫面。適合看 Meet 或簡報時使用。</span>
+      </button>
+    </div>
+    <div class="row end"><button value="close" class="ghost">關閉</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlgSources">
+  <form method="dialog">
+    <h2>選擇要擷取的畫面或視窗</h2>
+    <div id="sourceList" class="sources"></div>
+    <div class="row end"><button value="cancel" class="ghost">取消</button></div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
