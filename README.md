@@ -2,9 +2,11 @@
 
 即時把會議、影片、簡報的語音辨識成文字並翻譯成其他語言，字幕浮在畫面最上層。預設「英文 → 繁體中文」、預設介面是「C 工作台」。
 
-## 線上網頁版
+## 線上網頁版（Cloudflare Pages）
 
-開啟 GitHub Pages 後直接用：https://profchwu.github.io/ai-live-translator/ （建議用 Chrome 或 Edge）
+部署方式：Cloudflare 後台 → Workers & Pages → Create → Pages → Connect to Git → 選 `ai-live-translator` →
+Framework preset 選 **None**、Build command 留空、Build output directory 填 **/** → Save and Deploy。
+之後每次推到 `main` 都會自動更新。`_headers` 已設定資安標頭（CSP 等）。用 Chrome 或 Edge 開啟。
 
 ## 兩種用法
 
@@ -55,9 +57,8 @@
 - 免費模式：語音、畫面、文件都只在你的電腦上處理（第一次只會下載模型檔）。
 - 線上模式：語音片段、截圖或文件文字會送到**你自己設定**的 API 服務。
 - API Key 只存在你的瀏覽器（localStorage），不會進到 GitHub。在公用電腦使用後，請到「設定 → 進階」按「從這台電腦刪除 API Key」。
-- 同一個 github.io 網域下的其他網頁理論上可讀到相同的瀏覽器儲存區；請不要在同一網域放不信任的網頁。
 - 網頁設有內容安全政策（CSP），只允許從 jsDelivr 載入固定版本的程式庫。
 
 ## 授權
-第三方程式庫與 AI 模型的授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本專案程式碼採 [MIT 授權](LICENSE)。第三方程式庫與 AI 模型的授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 **注意：NLLB-200 翻譯模型僅限非商業用途**；商業用途請在設定改選 M2M100（MIT），或使用 Chrome 內建翻譯／線上 API。
