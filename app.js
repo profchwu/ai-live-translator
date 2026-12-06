@@ -44,12 +44,12 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 3,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 4,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 8, silenceMs: 700, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
-if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; S.v = 3; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; } S.localAsr = ''; S.v = 4; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -221,8 +221,9 @@ let tf = null, localAsr = null, localMt = null, localAsrId = '';
 async function hasWebGPU() { try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; } }
 (async () => {
   const gpu = await hasWebGPU();
-  // 準確度優先：有 WebGPU 就預設 large-v3-turbo，沒有就 small
-  if (!S.localAsr) { S.localAsr = gpu ? 'onnx-community/whisper-large-v3-turbo' : 'onnx-community/whisper-small'; save(); }
+  let f16 = false; try { f16 = gpu && (await navigator.gpu.requestAdapter()).features.has('shader-f16'); } catch {}
+  // 準確度優先：顯示卡支援 fp16 → Whisper large-v3（最準）；有 GPU 但不支援 → large-v3-turbo；沒有 GPU → small
+  if (!S.localAsr) { S.localAsr = f16 ? 'onnx-community/whisper-large-v3-ONNX' : gpu ? 'onnx-community/whisper-large-v3-turbo' : 'onnx-community/whisper-small'; save(); }
   $('localAsr').value = S.localAsr;
   $('gpuInfo').textContent = gpu ? ' 偵測到 GPU 加速（WebGPU）。' : ' 沒有偵測到 WebGPU，將用 CPU 執行，建議選 small 或 base。';
 })();
@@ -253,7 +254,9 @@ async function loadAsr() {
     let dtype = 'q8';
     if (gpu) {
       const ad = await navigator.gpu.requestAdapter();
-      dtype = { encoder_model: ad.features.has('shader-f16') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
+      const f16 = ad.features.has('shader-f16');
+      if (!f16 && /large-v3-ONNX/.test(S.localAsr)) { S.localAsr = 'onnx-community/whisper-large-v3-turbo'; $('localAsr').value = S.localAsr; save(); }
+      dtype = { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
     }
     localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label) });
   } catch (e) {
@@ -511,6 +514,7 @@ const HALLU = [/^(thank you|thanks) for watching/i, /字幕由.*提供/, /請不
 async function pump() {
   if (busy) return; busy = true;
   while (queue.length) {
+    if (queue.length > 3 && S.engine === 'local') status(`電腦處理不及（排隊 ${queue.length} 段），建議到設定把 Whisper 模型改成 large-v3-turbo 或 small。`, true);
     const item = queue.shift();
     const entry = addEntry(item.at);
     try {
