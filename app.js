@@ -270,6 +270,8 @@ async function loadMt() {
 async function needMt(src, dst) {
   if (src === 'auto') return !('Translator' in self);
   if (L(src).nllb === L(dst).nllb) return false;
+  const p = chromeTrPending[src + '>' + dst];
+  if (p) { const t = await Promise.race([p, new Promise(r => setTimeout(() => r(null), 60000))]); if (t) return false; }
   return !(await chromeTranslator(src, dst));
 }
 async function loadLocal() {
@@ -295,6 +297,17 @@ async function transcribeLocal(samples, srcId) {
   if (L(srcId).whisper) opts.language = L(srcId).whisper;
   const r = await localAsr(samples, opts);
   return (r.text || '').trim();
+}
+const chromeTrPending = {};
+function warmChromeTranslator() {
+  if (!('Translator' in self) || S.srcLang === 'auto') return;
+  const src = S.srcLang, dst = S.dstLang, key = src + '>' + dst;
+  if (L(src).nllb === L(dst).nllb || chromeTrPending[key]) return;
+  try {
+    chromeTrPending[key] = Translator.create({ sourceLanguage: bcp(src), targetLanguage: bcp(dst),
+      monitor(m) { m.addEventListener('downloadprogress', e => status(`下載 Chrome 內建翻譯模型 ${Math.round(e.loaded * 100)}%…`)); } })
+      .then(t => { chromeTr[key] = t; return t; }).catch(() => null);
+  } catch { chromeTrPending[key] = Promise.resolve(null); }
 }
 // Chrome 內建翻譯（Translator API）：免 Key、在本機執行、速度快；不支援時改用 NLLB
 const chromeTr = {};
@@ -392,6 +405,7 @@ let starting = false;
 $('btnStart').onclick = async () => {
   if (running) return stop();
   if (starting) return;
+  warmChromeTranslator(); // 在使用者按下按鈕的當下觸發 Chrome 內建翻譯模型下載（需要使用者操作）
   starting = true; $('btnStart').textContent = '準備中…'; $('btnStart').disabled = true;
   try { await start(); }
   catch (e) { status('無法開始：' + e.message, true); stop(); }
