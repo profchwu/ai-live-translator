@@ -4,6 +4,8 @@
 
 ## 線上網頁版（Cloudflare Pages）
 
+網址：https://ai-live-translator.pages.dev/ （建議用 Chrome 或 Edge）
+
 部署方式：Cloudflare 後台 → Workers & Pages → Create → Pages → Connect to Git → 選 `ai-live-translator` →
 Framework preset 選 **None**、Build command 留空、Build output directory 填 **/** → Save and Deploy。
 之後每次推到 `main` 都會自動更新。`_headers` 已設定資安標頭（CSP 等）。用 Chrome 或 Edge 開啟。
