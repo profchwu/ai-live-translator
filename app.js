@@ -335,24 +335,32 @@ function mtCall(msg, onProgress) {
   }
   if (onProgress) mtWorker._progress = onProgress;
   const id = ++mtSeq;
-  return new Promise((resolve, reject) => { mtWait[id] = { resolve, reject }; mtWorker.postMessage({ ...msg, id }); });
+  return new Promise((resolve, reject) => {
+    mtWait[id] = { resolve, reject }; mtWorker.postMessage({ ...msg, id });
+    // 載入卡住（例如記憶體不足時 WebGPU 沒有回應）：90 秒後放棄，讓程式改用 CPU 版
+    if (msg.type === 'load') setTimeout(() => { if (mtWait[id]) { delete mtWait[id]; reject(new Error('翻譯模型載入逾時')); } }, 90000);
+  });
 }
+// 重新開一個乾淨的翻譯執行緒（前一次載入失敗後，舊的記憶體可能已經壞掉）
+function mtReset() { try { mtWorker && mtWorker.terminate(); } catch {} mtWorker = null; for (const k in mtWait) { mtWait[k].reject(new Error('reset')); delete mtWait[k]; } }
 let mtLoading = null;
-let mtFast = false; // 翻譯模型在顯示卡上（夠快，可以邊說邊翻完整的子句）
+let mtFast = false, mtNoGpu = false; // 翻譯模型在顯示卡上（夠快，可以邊說邊翻完整的子句）
 async function loadMt() {
   if (localMt) return;
   if (mtLoading) return mtLoading;
   // 實測：NLLB 放在顯示卡（WebGPU fp16）每個子句約 0.3 秒，CPU 版要 1～2 秒，所以有支援 fp16 的顯示卡就用 GPU 版
-  let mtGpu = false; try { mtGpu = !!(navigator.gpu && (await navigator.gpu.requestAdapter())?.features.has('shader-f16')) && !/m2m100/i.test(S.localMt); } catch {}
+  let mtGpu = false; try { mtGpu = !mtNoGpu && !!(navigator.gpu && (await navigator.gpu.requestAdapter())?.features.has('shader-f16')) && !/m2m100/i.test(S.localMt); } catch {}
   const mtCached = await isModelCached(S.localMt, mtGpu ? 'fp16' : 'quantized');
   setModelRow('mt', { desc: S.localMt.split('/')[1] + (mtCached ? '（已下載過）' : '（需下載）'), state: 'load', text: mtCached ? '本機載入中…' : '準備下載…', pct: 0 });
   mtLoading = (async () => {
     try {
-      try { await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: mtGpu ? 'webgpu' : 'wasm', dtype: mtGpu ? 'fp16' : 'q8' }, progressReporter('翻譯模型', 'mt', mtCached)); mtFast = mtGpu; }
-      catch (e) { if (!mtGpu) throw e; console.warn('GPU 翻譯模型載入失敗，改用 CPU 版', e); await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: 'wasm', dtype: 'q8' }, progressReporter('翻譯模型', 'mt', await isModelCached(S.localMt, 'quantized'))); }
+      const gpuLoad = () => mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: mtGpu ? 'webgpu' : 'wasm', dtype: mtGpu ? 'fp16' : 'q8' }, progressReporter('翻譯模型', 'mt', mtCached));
+      // 實測：GPU 版第一次載入偶爾會記憶體配置失敗（bad_alloc），換一個新的執行緒再試一次通常就成功
+      try { try { await gpuLoad(); } catch (e1) { if (!mtGpu) throw e1; console.warn('翻譯模型 GPU 載入失敗，重試一次', e1); mtReset(); await gpuLoad(); } mtFast = mtGpu; }
+      catch (e) { mtReset(); if (!mtGpu) throw e; console.warn('GPU 翻譯模型載入失敗，改用 CPU 版', e); mtNoGpu = true; await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: 'wasm', dtype: 'q8' }, progressReporter('翻譯模型', 'mt', await isModelCached(S.localMt, 'quantized'))); }
       localMt = async (text, opts) => [{ translation_text: (await mtCall({ type: 'translate', text, opts })).text }];
       setModelRow('mt', { desc: S.localMt.split('/')[1] + '（已存在本機）', pct: 100, state: 'ok', text: '✓ 已就緒' });
-    } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
+    } catch (e) { mtReset(); setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
     finally { mtLoading = null; }
   })();
   return mtLoading;
