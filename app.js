@@ -259,11 +259,11 @@ $('asrMode').value = S.asrMode; $('asrMode').onchange = e => { S.asrMode = e.tar
 
 // 下載進度：彙總所有檔案，同時顯示在狀態列與設定頁
 // 檢查模型是否已下載過（存在瀏覽器的 transformers-cache 裡）：有就直接從本機載入，不會重複下載
-async function isModelCached(modelId) {
+async function isModelCached(modelId, variant) {
   try {
     const c = await caches.open('transformers-cache');
     const keys = await c.keys();
-    return keys.some(r => r.url.includes('/' + modelId + '/') && /\.onnx(_data)?$/.test(r.url));
+    return keys.some(r => r.url.includes('/' + modelId + '/') && /\.onnx(_data)?$/.test(r.url) && (!variant || r.url.includes('_' + variant + '.onnx')));
   } catch { return false; }
 }
 const cachedModels = {};
@@ -338,14 +338,18 @@ function mtCall(msg, onProgress) {
   return new Promise((resolve, reject) => { mtWait[id] = { resolve, reject }; mtWorker.postMessage({ ...msg, id }); });
 }
 let mtLoading = null;
+let mtFast = false; // 翻譯模型在顯示卡上（夠快，可以邊說邊翻完整的子句）
 async function loadMt() {
   if (localMt) return;
   if (mtLoading) return mtLoading;
-  const mtCached = await isModelCached(S.localMt);
+  // 實測：NLLB 放在顯示卡（WebGPU fp16）每個子句約 0.3 秒，CPU 版要 1～2 秒，所以有支援 fp16 的顯示卡就用 GPU 版
+  let mtGpu = false; try { mtGpu = !!(navigator.gpu && (await navigator.gpu.requestAdapter())?.features.has('shader-f16')) && !/m2m100/i.test(S.localMt); } catch {}
+  const mtCached = await isModelCached(S.localMt, mtGpu ? 'fp16' : 'quantized');
   setModelRow('mt', { desc: S.localMt.split('/')[1] + (mtCached ? '（已下載過）' : '（需下載）'), state: 'load', text: mtCached ? '本機載入中…' : '準備下載…', pct: 0 });
   mtLoading = (async () => {
     try {
-      await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers }, progressReporter('翻譯模型', 'mt', mtCached));
+      try { await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: mtGpu ? 'webgpu' : 'wasm', dtype: mtGpu ? 'fp16' : 'q8' }, progressReporter('翻譯模型', 'mt', mtCached)); mtFast = mtGpu; }
+      catch (e) { if (!mtGpu) throw e; console.warn('GPU 翻譯模型載入失敗，改用 CPU 版', e); await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers, device: 'wasm', dtype: 'q8' }, progressReporter('翻譯模型', 'mt', await isModelCached(S.localMt, 'quantized'))); }
       localMt = async (text, opts) => [{ translation_text: (await mtCall({ type: 'translate', text, opts })).text }];
       setModelRow('mt', { desc: S.localMt.split('/')[1] + '（已存在本機）', pct: 100, state: 'ok', text: '✓ 已就緒' });
     } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
@@ -433,7 +437,7 @@ let openccConv = null;
 async function toTaiwan(t) {
   try {
     if (!openccConv) { const oc = await import(CDN.opencc); openccConv = oc.Converter({ from: 'cn', to: 'twp' }); }
-    return openccConv(t);
+    return openccConv(t).replace(/擴充套件/g, '擴展');
   } catch { return t; }
 }
 function splitClauses(text) {
@@ -448,6 +452,7 @@ function splitClauses(text) {
   }
   return out.filter(Boolean);
 }
+const mtCache = new Map(); // 已翻過的子句（邊說邊翻時翻過的，整句說完就不用再翻）
 async function nllbTranslate(text, src, dstId) {
   const m2m = /m2m100/i.test(S.localMt);
   const zhT = dstId === 'zh-TW';
@@ -455,8 +460,14 @@ async function nllbTranslate(text, src, dstId) {
   const parts = splitClauses(text);
   const outs = [];
   for (const p of parts) {
-    const r = await localMt(p, { ...(m2m ? { src_lang: L(src).iso, tgt_lang: tgt } : { src_lang: L(src).nllb, tgt_lang: tgt }), num_beams: 1, max_new_tokens: 200 });
-    outs.push((r[0]?.translation_text || '').trim());
+    const key = src + '>' + tgt + ':' + p;
+    let t = mtCache.get(key);
+    if (t === undefined) {
+      const r = await localMt(p, { ...(m2m ? { src_lang: L(src).iso, tgt_lang: tgt } : { src_lang: L(src).nllb, tgt_lang: tgt }), num_beams: 1, max_new_tokens: 200 });
+      t = (r[0]?.translation_text || '').trim();
+      mtCache.set(key, t); if (mtCache.size > 400) mtCache.delete(mtCache.keys().next().value);
+    }
+    outs.push(t);
   }
   let out = outs.join(/^zh|^ja/.test(dstId) ? '' : ' ');
   if (/^zh|^ja/.test(dstId)) out = out.replace(/,(?!\d)\s*/g, '，').replace(/\.(?=\s|$|[^\x00-\x7F])\s*/g, '。').replace(/\?\s*/g, '？').replace(/!\s*/g, '！').replace(/;\s*/g, '；').replace(/:\s+/g, '：').replace(/，(?=[。！？]|$)/g, '');
@@ -672,14 +683,14 @@ function onAudio(raw, rate) {
   const segMs = segBuf.reduce((n, a) => n + a.length, 0) / 16;
   if (liveSession) {
     liveSession.audio(x);
-    if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 6000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) {
+    if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 4000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) {
       if (liveSession.commit && voicedMs >= 400) liveSession.commit();
       segBuf = []; voicedMs = 0; silentMs = 0; inSpeech = false;
     }
     return;
   }
   // 斷句：靜音夠久就斷；句子超過 6 秒時，只要有短暫停頓（0.25 秒）就斷，盡量在完整句子處切開；最長 maxSeg 秒強制切
-  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 6000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) flushSegment();
+  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 4000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) flushSegment();
   else if (inSpeech && segMs > 900 && S.engine === 'local' && !busy && !interimBusy && Date.now() - lastInterim > 700) interim();
 }
 // 邊說邊出字：說話中每 0.7 秒用目前聽到的內容先辨識一次，先顯示原文字幕
@@ -712,11 +723,13 @@ async function quickTranslate(txt, seg) {
   const src = S.srcLang === 'auto' ? guessLang(txt) : S.srcLang;
   if (L(src).nllb === L(S.dstLang).nllb) { if (live && live.seg === seg) { live.dst = txt; renderSubs(); } return; }
   const ct = chromeTr[src + '>' + S.dstLang];
-  if (!ct) return;
+  // 沒有 Chrome 內建翻譯時：本機翻譯模型在顯示卡上夠快，只翻「已經說完的子句」（到最後一個逗號/句號為止），品質和整句翻一樣
+  let part = txt;
+  if (!ct) { if (!localMt || !mtFast) return; const m = txt.match(/^[\s\S]*[,.?!;，。？！；](?=\s|$)/); if (!m || m[0].trim().split(/\s+/).length < 3) return; part = m[0]; }
   if (qtBusy) { qtPending = { txt, seg }; return; }
   qtBusy = true;
   try {
-    const d = (await ct.translate(txt)).trim();
+    const d = ct ? (await ct.translate(txt)).trim() : await nllbTranslate(part, src, S.dstLang);
     if (d && live && live.seg === seg && live.src.startsWith(txt.slice(0, Math.max(1, txt.length - 12)))) { live.dst = d; renderSubs(); }
   } catch {}
   finally {
@@ -1035,6 +1048,8 @@ applySubCfg();
 // 新的一句開始時，舊句子往上移，不會被直接清掉。
 function subRows() {
   const rows = entries.filter(e => e.src).slice(-2).map(e => ({ src: e.src, dst: e.pending ? (e.liveDst || '…') : e.dst, pending: e.pending }));
+  // 上一句如果還在翻譯，先顯示它的原文，不會只看到「…」
+  if (rows.length && live && live.src && rows[rows.length - 1].dst === '…') rows[rows.length - 1].dst = rows[rows.length - 1].src;
   if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', pending: true });
   return rows.slice(-2);
 }

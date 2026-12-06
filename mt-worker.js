@@ -7,7 +7,8 @@ self.onmessage = async (e) => {
       tf = tf || await import(e.data.cdn);
       tf.env.allowLocalModels = false;
       mt = await tf.pipeline('translation', e.data.model, {
-        dtype: 'q8',
+        device: e.data.device || 'wasm',
+        dtype: e.data.dtype || 'q8',
         progress_callback: (p) => self.postMessage({ type: 'progress', p: { status: p.status, file: p.file, loaded: p.loaded, total: p.total } })
       });
       self.postMessage({ id, ok: true });
