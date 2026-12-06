@@ -878,7 +878,7 @@ function startGeminiLive() {
   sess.start = async () => { sess.model = await geminiModel(); await connect(); };
   sess.audio = (x) => {
     sess.buf.push(x); sess.bufLen += x.length;
-    if (sess.bufLen < 1600) return; // 每 100 毫秒送一次
+    if (sess.bufLen < 1280) return; // 大約每 0.1 秒送一次
     const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
     sess.buf = []; sess.bufLen = 0;
     if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(f32ToI16(all)), mimeType: 'audio/pcm;rate=16000' } } }));
@@ -944,7 +944,7 @@ function startOpenAILive() {
   };
   sess.audio = (x) => {
     sess.buf.push(x); sess.bufLen += x.length;
-    if (sess.bufLen < 1600) return;
+    if (sess.bufLen < 1280) return;
     const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
     sess.buf = []; sess.bufLen = 0;
     if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: b64(f32ToI16(up24k(all))) }));
