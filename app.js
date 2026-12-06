@@ -44,12 +44,12 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'webspeech', v: 2,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 3,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 8, silenceMs: 700, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
-if ((S.v || 1) < 2) { S.audioSrc = 'mic'; S.asrMode = 'webspeech'; S.engine = 'local'; S.v = 2; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; S.v = 3; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -375,7 +375,7 @@ $('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法�
 // ---------------- 即時辨識（Chrome 內建 Web Speech）：不用下載，按下就能用麥克風 ----------------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const SPEECH_LANG = { 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en-US', ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', ru: 'ru-RU', vi: 'vi-VN', th: 'th-TH', id: 'id-ID', ms: 'ms-MY', ar: 'ar-SA', hi: 'hi-IN' };
-const useWebSpeech = () => S.engine === 'local' && S.asrMode === 'webspeech' && S.audioSrc === 'mic' && !!SR;
+const useWebSpeech = () => S.engine === 'local' && S.audioSrc === 'mic' && !!SR && (S.asrMode === 'webspeech' || (S.asrMode === 'auto' && !(localAsr && localAsrId === S.localAsr)));
 let rec = null, finalChain = Promise.resolve();
 function startWebSpeech() {
   rec = new SR();
@@ -412,11 +412,29 @@ async function start() {
     running = true; startedAt = new Date();
     startWebSpeech();
     $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
-    status(`請開始說話（麥克風即時辨識）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+    status(`請開始說話（即時辨識）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+    if (S.asrMode === 'auto') upgradeToWhisper();
     return;
   }
   if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
   status('模型就緒，正在開始收音…');
+  await startCapture();
+}
+// 自動模式：先用即時辨識，同時在背景下載最準的 Whisper，下載好就無縫切換
+let upgrading = false;
+async function upgradeToWhisper() {
+  if (upgrading) return; upgrading = true;
+  try {
+    await loadAsr();
+    if (running && rec) {
+      const r = rec; rec = null; try { r.stop(); } catch {}
+      await startCapture();
+      status(`已自動切換到最準的模型（${S.localAsr.split('/')[1]}）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+    }
+  } catch (e) { console.warn('Whisper 背景載入失敗，繼續使用即時辨識', e); }
+  finally { upgrading = false; }
+}
+async function startCapture() {
   audioCtx = new AudioContext();
   const dest = audioCtx.createGain();
   if (S.audioSrc !== 'mic') {
@@ -450,6 +468,7 @@ $('btnStart').onclick = async () => {
   if (running) return stop();
   if (starting) return;
   warmChromeTranslator(); // 在使用者按下按鈕的當下觸發 Chrome 內建翻譯模型下載（需要使用者操作）
+  if (S.autoFloat !== false && !desktop && !pipWin && 'documentPictureInPicture' in window) openPip().catch(() => {});
   starting = true; $('btnStart').textContent = '準備中…'; $('btnStart').disabled = true;
   try { await start(); }
   catch (e) { status('無法開始：' + e.message, true); stop(); }
@@ -600,13 +619,16 @@ function stylePip() {
 $('btnFloat').onclick = async () => {
   if (desktop) { desktop.setOverlay({ visible: true }); status('桌面浮動字幕已開啟（永遠在最上層、滑鼠可穿透）。'); return; }
   if (!('documentPictureInPicture' in window)) { status('這個瀏覽器不支援浮動視窗，請用 Chrome 或 Edge，或改用桌面版。', true); return; }
-  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.7), height: Math.round(S.subSize * 3.6 + 30) });
+  await openPip();
+};
+async function openPip() {
+  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 3.6 + 30) });
   pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px"><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div></div>';
   pipWin.document.body.style.margin = '0';
   stylePip();
   pipWin.addEventListener('pagehide', () => { pipWin = null; });
-  status('浮動字幕視窗已開啟，會一直在最上層；可把它拖到螢幕最上方或最下方。');
-};
+  status('浮動字幕已開啟，會一直浮在 PPT／PDF 上面；把它拖到螢幕最下方（或最上方）即可。');
+}
 
 // ---------------- 三種介面切換（A 控制中心 / B 極簡工具列 / C 工作台） ----------------
 const LAYOUT_NAME = { a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };

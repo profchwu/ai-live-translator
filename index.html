@@ -58,7 +58,7 @@
     <div id="tab-screen" class="tabpane active">
       <div class="stage">
         <video id="screenVideo" autoplay muted playsinline></video>
-        <div id="stageHint" class="hint">按右上角「● 開始」，對著麥克風說話就會即時辨識與翻譯。<br>想看著 PPT、PDF 或 Meet 翻譯，可按下方「選擇畫面」。</div>
+        <div id="stageHint" class="hint">按右上角「● 開始」，對著麥克風說話就會即時辨識與翻譯，<br>同時會跳出浮動字幕視窗，把它拖到螢幕最下方，再打開 PPT／PDF 即可。<br>想看著 PPT、PDF 或 Meet 翻譯，可按下方「選擇畫面」。</div>
         <div id="pageSub" class="pagesub"><div class="s"></div><div class="d"></div></div>
       </div>
       <div class="row">
@@ -134,8 +134,9 @@
       <legend>免費模式（不需 API Key）</legend>
       <label>語音辨識方式
         <select id="asrMode">
-          <option value="webspeech">即時辨識（Chrome 內建，免下載、按了就能用，只限麥克風，需要網路）</option>
-          <option value="whisper">Whisper 本機（最準、可離線、可聽會議分頁，第一次需下載模型）</option>
+          <option value="auto">自動（建議）：先用即時辨識馬上開始，背景下載最準的 Whisper，好了自動切換</option>
+          <option value="webspeech">只用即時辨識（Chrome 內建，免下載，只限麥克風，需要網路）</option>
+          <option value="whisper">只用 Whisper 本機（最準、可離線、可聽會議分頁，第一次需下載模型）</option>
         </select>
       </label>
       <label>Whisper 模型
