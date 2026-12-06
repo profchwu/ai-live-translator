@@ -227,28 +227,55 @@ async function hasWebGPU() { try { return !!(navigator.gpu && await navigator.gp
 })();
 $('localAsr').onchange = e => { S.localAsr = e.target.value; save(); };
 
-async function loadLocal() {
-  const out = $('localResult');
-  tf = tf || await import(CDN.transformers);
-  tf.env.allowLocalModels = false;
+// 下載進度：彙總所有檔案，同時顯示在狀態列與設定頁
+function progressReporter(label) {
+  const files = {};
+  return (p) => {
+    let l = 0, t = 0;
+    if (p.status === 'progress_total' && p.total) { l = p.loaded; t = p.total; }
+    else if (p.status === 'progress' && p.total) {
+      files[p.file] = { loaded: p.loaded, total: p.total };
+      for (const f of Object.values(files)) { l += f.loaded; t += f.total; }
+    } else { if (p.status === 'ready') status(`${label}載入完成，準備中…`); return; }
+    const msg = `${label}下載中 ${Math.round(l / t * 100)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
+    status(msg); $('localResult').textContent = msg;
+  };
+}
+async function loadTf() { tf = tf || await import(CDN.transformers); tf.env.allowLocalModels = false; }
+async function loadAsr() {
+  if (localAsr && localAsrId === S.localAsr) return;
+  status('載入語音辨識程式…'); await loadTf();
   const gpu = await hasWebGPU();
-  const progress = (label) => (p) => { if (p.status === 'progress' && p.total) out.textContent = `${label}下載中：${p.file} ${Math.round(p.loaded / p.total * 100)}%`; };
-  if (!localAsr || localAsrId !== S.localAsr) {
-    out.textContent = '載入語音辨識模型…';
+  const label = `語音模型（${S.localAsr.split('/')[1]}）`;
+  try {
     let dtype = 'q8';
     if (gpu) {
       const ad = await navigator.gpu.requestAdapter();
-      const f16 = ad.features.has('shader-f16');
-      dtype = { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
+      dtype = { encoder_model: ad.features.has('shader-f16') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
     }
-    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progress('語音模型') });
-    localAsrId = S.localAsr;
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label) });
+  } catch (e) {
+    // GPU 載入失敗時，自動改用 CPU 版 small 模型
+    console.warn(e); status('GPU 載入失敗，改用 CPU 版 Whisper small…');
+    S.localAsr = 'onnx-community/whisper-small'; $('localAsr').value = S.localAsr; save();
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: 'wasm', dtype: 'q8', progress_callback: progressReporter('語音模型（whisper-small）') });
   }
-  if (!localMt) {
-    out.textContent = '載入翻譯模型…';
-    localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progress('翻譯模型') });
-  }
-  out.innerHTML = '<span class="ok">✓ 本機模型已就緒，可離線使用。</span>';
+  localAsrId = S.localAsr;
+}
+async function loadMt() {
+  if (localMt) return;
+  await loadTf();
+  localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progressReporter('翻譯模型') });
+}
+async function needMt(src, dst) {
+  if (src === 'auto') return !('Translator' in self);
+  if (L(src).nllb === L(dst).nllb) return false;
+  return !(await chromeTranslator(src, dst));
+}
+async function loadLocal() {
+  await loadAsr();
+  if (await needMt(S.srcLang, S.dstLang)) await loadMt();
+  $('localResult').innerHTML = '<span class="ok">✓ 本機模型已就緒，可離線使用。</span>';
 }
 $('btnLoadLocal').onclick = () => loadLocal().catch(e => { $('localResult').innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; });
 
@@ -263,7 +290,7 @@ function guessLang(text) {
   return 'en';
 }
 async function transcribeLocal(samples, srcId) {
-  if (!localAsr) await loadLocal();
+  if (!localAsr) await loadAsr();
   const opts = { task: 'transcribe' };
   if (L(srcId).whisper) opts.language = L(srcId).whisper;
   const r = await localAsr(samples, opts);
@@ -296,7 +323,7 @@ async function translateLocal(text, srcId, dstId) {
   if (L(src).nllb === L(dstId).nllb) return text;
   const ct = await chromeTranslator(src, dstId);
   if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
-  if (!localMt) await loadLocal();
+  if (!localMt) await loadMt();
   const m2m = /m2m100/i.test(S.localMt);
   const r = await localMt(text, m2m ? { src_lang: L(src).iso, tgt_lang: L(dstId).iso } : { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
   return (r[0]?.translation_text || '').trim();
@@ -333,11 +360,12 @@ $('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法�
 async function start() {
   if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status('請先輸入 API Key，或切換成「本機離線」。', true); return; }
   if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
+  status('模型就緒，正在開始收音…');
   audioCtx = new AudioContext();
   const dest = audioCtx.createGain();
   if (S.audioSrc !== 'mic') {
     const ds = await getDisplayStream();
-    if (!ds.getAudioTracks().length) throw new Error('分享的畫面沒有聲音。請重新選擇，並勾選「分享分頁音訊／系統音訊」。');
+    if (!ds.getAudioTracks().length) throw new Error('分享的畫面沒有聲音。PowerPoint、Word 等「視窗」無法帶聲音：請改選「Chrome 分頁」（例如 Google Meet）並勾選「同時分享分頁音訊」，或選「整個螢幕」並勾選「同時分享系統音訊」。現場演講請在設定把聲音來源改成「麥克風」。');
     audioCtx.createMediaStreamSource(new MediaStream(ds.getAudioTracks())).connect(dest);
   }
   if (S.audioSrc !== 'display') {
@@ -358,9 +386,17 @@ function stop() {
   audioCtx && audioCtx.close(); audioCtx = null;
   streams.forEach(s => s.getTracks().forEach(t => t.stop())); streams = [];
   $('btnStart').textContent = '● 開始'; $('btnStart').classList.remove('rec');
-  status('已停止。可以存成 .txt 或產生 AI 摘要。');
+  if (!$('statusBar').classList.contains('err')) status('已停止。可以存成 .txt 或產生 AI 摘要。');
 }
-$('btnStart').onclick = () => (running ? stop() : start().catch(e => { status('無法開始：' + e.message, true); stop(); }));
+let starting = false;
+$('btnStart').onclick = async () => {
+  if (running) return stop();
+  if (starting) return;
+  starting = true; $('btnStart').textContent = '準備中…'; $('btnStart').disabled = true;
+  try { await start(); }
+  catch (e) { status('無法開始：' + e.message, true); stop(); }
+  finally { starting = false; $('btnStart').disabled = false; if (!running) $('btnStart').textContent = '● 開始'; }
+};
 
 function downsample(input, rate) {
   if (rate === 16000) return Float32Array.from(input);
