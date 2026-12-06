@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -140,7 +142,8 @@
       </label>
       <label>翻譯模型
         <select id="localMt">
-          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言）</option>
+          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言，授權限非商業用途）</option>
+          <option value="Xenova/m2m100_418M">M2M100（100 種語言，MIT 授權，可商用）</option>
         </select>
       </label>
       <div class="row">
@@ -173,7 +176,8 @@
       <label>語音辨識模型（自動選最準、可用的）<select id="asrModel"></select></label>
       <label>翻譯／摘要模型（自動選最準、可用的）<select id="llmModel"></select></label>
       <label>畫面文字辨識模型（需支援圖片）<select id="visionModel"></select></label>
-      <p class="muted small">API Key 只存在這台電腦的瀏覽器儲存區，不會上傳到其他地方。</p>
+      <div class="row"><button type="button" id="btnClearKey" class="ghost sm">從這台電腦刪除 API Key</button></div>
+      <p class="muted small">API Key 只存在這台電腦的瀏覽器裡，只會送到你選的 API 服務。在公用電腦用完請按上方按鈕刪除。</p>
     </fieldset>
     </details>
 
@@ -223,6 +227,7 @@
   </form>
 </dialog>
 
+<footer class="foot muted small">本網站不收集任何資料。線上模式會把語音／畫面片段送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Electron 桌面版：主視窗 + 永遠置頂、可穿透點擊的浮動字幕視窗
-const { app, BrowserWindow, ipcMain, screen, session, desktopCapturer, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, session, desktopCapturer, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -26,7 +26,7 @@ function createOverlay() {
     skipTaskbar: true,
     hasShadow: false,
     alwaysOnTop: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -38,8 +38,11 @@ function createMain() {
   mainWin = new BrowserWindow({
     width: 1320, height: 860,
     title: 'AI 即時翻譯',
-    webPreferences: { preload: path.join(__dirname, 'preload.js') }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
+  // 安全：不允許在 App 裡開新視窗或跳到其他網址，外部連結交給系統瀏覽器
+  mainWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  mainWin.webContents.on('will-navigate', (e) => e.preventDefault());
   mainWin.loadFile('index.html');
   mainWin.on('closed', () => { mainWin = null; if (overlay) overlay.close(); });
 }
@@ -88,6 +91,8 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle('save-text', async (e, { name, text }) => {
+    if (typeof text !== 'string' || typeof name !== 'string') return null;
+    name = path.basename(name);
     const r = await dialog.showSaveDialog(mainWin, { defaultPath: name, filters: [{ name: 'Text', extensions: ['txt', 'md'] }] });
     if (r.canceled || !r.filePath) return null;
     fs.writeFileSync(r.filePath, text, 'utf8');

@@ -115,3 +115,6 @@ body.dragging{user-select:none;cursor:col-resize}
 details#advanced{border:1px dashed #D6D3C8;border-radius:10px;padding:10px 12px}
 details#advanced summary{cursor:pointer;font-size:13px}
 details#advanced[open] summary{margin-bottom:10px}
+
+.foot{padding:6px 20px;border-top:1px solid var(--line)}
+body.mini .foot{display:none}

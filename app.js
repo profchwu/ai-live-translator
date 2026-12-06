@@ -37,6 +37,7 @@ const VISION_PREF = ['gpt-4.1', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4o-mini', 'meta-l
 const NOT_LLM = /(audio|realtime|tts|transcribe|whisper|embed|image|dall|moderation|search|codex|sora|guard|computer-use|diariz)/i;
 
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const desktop = window.desktop || null;
 
 // ---------------- 設定存取 ----------------
@@ -49,7 +50,7 @@ const S = Object.assign({
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
-const baseUrl = () => (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, '');
+const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
 function status(msg, err = false) { const el = $('statusBar'); el.textContent = msg; el.classList.toggle('err', err); }
 function fillSelect(sel, items, value) {
@@ -88,6 +89,7 @@ $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom');
 $('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom'); S.models = []; save(); renderModelSelects(); };
 $('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
 $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
+$('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
 for (const k of ['asrModel', 'llmModel', 'visionModel']) $(k).onchange = e => { S[k] = e.target.value; save(); };
 $('localMt').value = S.localMt; $('localMt').onchange = e => { S.localMt = e.target.value; save(); };
 $('localSummaryOnline').checked = S.localSummaryOnline; $('localSummaryOnline').onchange = e => { S.localSummaryOnline = e.target.checked; save(); };
@@ -144,10 +146,10 @@ async function checkModels() {
     S.asrModel = S.llmModel = S.visionModel = ''; // 重新自動選
     renderModelSelects();
     const asrN = S.models.filter(isAsr).length;
-    out.innerHTML = `<span class="ok">✓ 找到 ${S.models.length} 個模型，其中語音辨識模型 ${asrN} 個。</span> 已自動選用：語音 <b>${S.asrModel || '無'}</b>、翻譯 <b>${S.llmModel || '無'}</b>。`;
+    out.innerHTML = `<span class="ok">✓ 找到 ${S.models.length} 個模型，其中語音辨識模型 ${asrN} 個。</span> 已自動選用：語音 <b>${esc(S.asrModel || '無')}</b>、翻譯 <b>${esc(S.llmModel || '無')}</b>。`;
     if (!asrN) out.innerHTML += '<br><span class="bad">這個服務沒有語音辨識模型，請改用本機語音辨識（本機模式），翻譯與摘要可繼續用這個服務。</span>';
     return true;
-  } catch (e) { out.innerHTML = `<span class="bad">✗ 無法讀取模型：${e.message}</span>`; return false; }
+  } catch (e) { out.innerHTML = `<span class="bad">✗ 無法讀取模型：${esc(e.message)}</span>`; return false; }
 }
 $('btnCheckModels').onclick = checkModels;
 
@@ -159,15 +161,15 @@ $('btnTestConn').onclick = async () => {
   try {
     if (S.llmModel) {
       const t = await chat([{ role: 'user', content: 'Reply with the single word: OK' }], S.llmModel);
-      lines.push(`<span class="ok">✓ 翻譯模型 ${S.llmModel} 回應：${t.slice(0, 20)}</span>`);
+      lines.push(`<span class="ok">✓ 翻譯模型 ${esc(S.llmModel)} 回應：${esc(t.slice(0, 20))}</span>`);
     }
-  } catch (e) { lines.push(`<span class="bad">✗ 翻譯模型測試失敗：${e.message}</span>`); }
+  } catch (e) { lines.push(`<span class="bad">✗ 翻譯模型測試失敗：${esc(e.message)}</span>`); }
   try {
     if (S.asrModel) {
       await transcribeOnline(new Float32Array(16000), 'auto');
-      lines.push(`<span class="ok">✓ 語音模型 ${S.asrModel} 可以使用</span>`);
+      lines.push(`<span class="ok">✓ 語音模型 ${esc(S.asrModel)} 可以使用</span>`);
     }
-  } catch (e) { lines.push(`<span class="bad">✗ 語音模型測試失敗：${e.message}</span>`); }
+  } catch (e) { lines.push(`<span class="bad">✗ 語音模型測試失敗：${esc(e.message)}</span>`); }
   out.innerHTML = lines.join('<br>');
 };
 
@@ -248,7 +250,7 @@ async function loadLocal() {
   }
   out.innerHTML = '<span class="ok">✓ 本機模型已就緒，可離線使用。</span>';
 }
-$('btnLoadLocal').onclick = () => loadLocal().catch(e => { $('localResult').innerHTML = `<span class="bad">✗ ${e.message}</span>`; });
+$('btnLoadLocal').onclick = () => loadLocal().catch(e => { $('localResult').innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; });
 
 function guessLang(text) {
   if (/[぀-ヿ]/.test(text)) return 'ja';
@@ -288,7 +290,8 @@ async function translateLocal(text, srcId, dstId) {
   const ct = await chromeTranslator(src, dstId);
   if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
   if (!localMt) await loadLocal();
-  const r = await localMt(text, { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
+  const m2m = /m2m100/i.test(S.localMt);
+  const r = await localMt(text, m2m ? { src_lang: L(src).iso, tgt_lang: L(dstId).iso } : { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
   return (r[0]?.translation_text || '').trim();
 }
 
@@ -310,7 +313,7 @@ function pickDesktopSource() {
     const list = await desktop.listSources(); const box = $('sourceList'); box.innerHTML = '';
     for (const s of list) {
       const b = document.createElement('button'); b.type = 'button';
-      b.innerHTML = `<img alt="" src="${s.thumb}"><span></span>`; b.querySelector('span').textContent = s.name;
+      b.innerHTML = `<img alt="" src="${esc(s.thumb)}"><span></span>`; b.querySelector('span').textContent = s.name;
       b.onclick = async () => { await desktop.chooseSource(s.id); $('dlgSources').close(); resolve(); };
       box.appendChild(b);
     }
@@ -528,8 +531,8 @@ document.querySelectorAll('.lay').forEach(b => b.onclick = () => { setLayout(b.d
 
 function refreshA() {
   $('aEngine').innerHTML = S.engine === 'online'
-    ? `引擎：線上 AI（${baseUrl()}）<br>語音模型：<b>${S.asrModel || '尚未檢查'}</b><br>翻譯模型：<b>${S.llmModel || '尚未檢查'}</b>`
-    : `引擎：本機離線<br>語音模型：<b>${(S.localAsr || '').split('/')[1] || ''}</b><br>翻譯模型：<b>NLLB-200</b>`;
+    ? `引擎：線上 AI（${esc(baseUrl())}）<br>語音模型：<b>${esc(S.asrModel || '尚未檢查')}</b><br>翻譯模型：<b>${esc(S.llmModel || '尚未檢查')}</b>`
+    : `引擎：免費・免 Key<br>語音模型：<b>${esc((S.localAsr || '').split('/')[1] || '')}</b><br>翻譯模型：<b>Chrome 內建翻譯／${esc(S.localMt.split('/')[1])}</b>`;
 }
 $('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
