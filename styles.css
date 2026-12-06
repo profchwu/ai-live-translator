@@ -135,9 +135,26 @@ body.mini .foot{display:none}
 .chip.ok{color:#1A7F37;border-color:#B7E1C1;background:#EEF9F1}
 .chip.warn{color:#9A6700;border-color:#F0D58A;background:#FFF8E1}
 .chip.bad{color:#B42318;border-color:#F5C2BD;background:#FEF3F2}
-.mpanel.compact .mrow{display:none}
 body.mini .mpanel{display:none}
 body.layout-a .mpanel{background:#181B22}
 body.layout-a .bar{background:#2A3140}
 body.layout-a .chip{background:#22262F}
 @media (max-width:900px){.mrow{grid-template-columns:1fr 1fr}.mrow .bar{grid-column:1/-1}}
+
+/* 簡易模式（預設） */
+.simple{display:none;flex-grow:1;align-items:flex-start;justify-content:center;padding:28px 20px}
+body.layout-s .simple{display:flex}
+body.layout-s .layout{display:none}
+body.layout-s #btnStart, body.layout-s .topbar label.inline, body.layout-s .topbar .arrow{display:none}
+.sbox{width:100%;max-width:880px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:18px;align-items:center;text-align:center}
+.slangs{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;justify-content:center}
+.slangs label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);text-align:left}
+.slangs select{font-size:20px;padding:10px 14px;min-width:200px;border-radius:10px}
+.sarrow{font-size:28px;color:var(--muted);padding-bottom:8px}
+.sstart{font-size:22px;font-weight:700;padding:16px 48px;border-radius:999px;background:var(--ink);color:#fff;border:0;min-height:60px}
+.sstart.rec{background:#C62828}
+.ssub{width:100%;min-height:110px;background:#1F2328;border-radius:12px;padding:16px 20px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center}
+.ssub .s{color:#cfd3d8;font-size:15px}
+.ssub .d{color:#fff;font-weight:700;font-size:28px;line-height:1.4}
+#sSubHost .subcfg{justify-content:center}
+.ts{background:#F3F2EC}.ts .l1{left:20%;right:20%;top:14px;height:14px;background:#fff;border:1px solid #ddd}.ts .bt{left:38%;right:38%;top:38px;height:14px;background:#1C1C1A;border-radius:999px}

@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <header class="topbar">
@@ -32,6 +32,20 @@
   <div class="row"><div class="checks" id="checks" aria-label="環境檢查"></div><button id="btnRetryModels" class="ghost sm hidden">重新下載模型</button></div>
 </section>
 
+<section id="simpleView" class="simple" aria-label="簡易模式">
+  <div class="sbox">
+    <div class="slangs">
+      <label>說話的語言<select id="sSrc"></select></label>
+      <span class="sarrow" aria-hidden="true">→</span>
+      <label>翻譯成<select id="sDst"></select></label>
+    </div>
+    <button id="sStart" class="sstart">● 開始翻譯</button>
+    <p class="muted small" id="sHint">按下後允許麥克風，就會開始辨識與翻譯；浮動字幕視窗會同時跳出，拖到螢幕最下方，再打開 PPT／PDF 即可。</p>
+    <div id="sSub" class="ssub" aria-live="polite"><div class="s"></div><div class="d">字幕會出現在這裡</div></div>
+    <div id="sSubHost"></div>
+    <button id="sAdvanced" class="ghost">進階功能（PPT／PDF 翻譯、逐字稿、AI 摘要）</button>
+  </div>
+</section>
 <main class="layout">
   <section class="left">
     <div id="panelA" class="panelA">
@@ -212,9 +226,14 @@
     <h2>選擇介面</h2>
     <p class="muted small">三種介面功能都一樣，只是畫面排法不同，隨時可以切換。</p>
     <div class="layouts">
+      <button type="button" data-layout="s" class="lay">
+        <div class="thumb ts"><i class="l1"></i><i class="bt"></i><b></b></div>
+        <strong>簡易（預設）</strong>
+        <span>只選語言、按開始，字幕浮在畫面上。最適合演講與上課。</span>
+      </button>
       <button type="button" data-layout="c" class="lay">
         <div class="thumb tc"><i class="sc"></i><i class="tr"></i><i class="sm"></i><b></b></div>
-        <strong>C 工作台（預設）</strong>
+        <strong>C 工作台</strong>
         <span>左邊看畫面或 PPT／PDF，右邊是逐字稿與 AI 摘要。適合開會、上課做紀錄。</span>
       </button>
       <button type="button" data-layout="a" class="lay">
@@ -241,6 +260,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

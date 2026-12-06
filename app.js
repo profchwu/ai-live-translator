@@ -44,12 +44,14 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 4,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 5,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 8, silenceMs: 700, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
-if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; } S.localAsr = ''; S.v = 4; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 5) { S.layout = 's'; }
+if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; } S.localAsr = ''; }
+if ((S.v || 1) < 5) { S.v = 5; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -231,6 +233,15 @@ $('localAsr').onchange = e => { S.localAsr = e.target.value; save(); };
 $('asrMode').value = S.asrMode; $('asrMode').onchange = e => { S.asrMode = e.target.value; save(); };
 
 // 下載進度：彙總所有檔案，同時顯示在狀態列與設定頁
+// 檢查模型是否已下載過（存在瀏覽器的 transformers-cache 裡）：有就直接從本機載入，不會重複下載
+async function isModelCached(modelId) {
+  try {
+    const c = await caches.open('transformers-cache');
+    const keys = await c.keys();
+    return keys.some(r => r.url.includes('/' + modelId + '/') && /\.onnx(_data)?$/.test(r.url));
+  } catch { return false; }
+}
+const cachedModels = {};
 function setModelRow(kind, { pct, desc, state, text }) {
   const row = $('mrow-' + kind); if (!row) return;
   if (desc != null) row.querySelector('.mdesc').textContent = desc;
@@ -239,8 +250,9 @@ function setModelRow(kind, { pct, desc, state, text }) {
   const all = ['asr', 'mt'].every(k => $('mrow-' + k).classList.contains('ok'));
   $('modelPanel').classList.toggle('compact', all);
 }
-function progressReporter(label, kind) {
+function progressReporter(label, kind, cached) {
   const files = {};
+  const verb = cached ? '從本機載入' : '下載中';
   return (p) => {
     let l = 0, t = 0;
     if (p.status === 'progress_total' && p.total) { l = p.loaded; t = p.total; }
@@ -252,15 +264,16 @@ function progressReporter(label, kind) {
       return;
     }
     const pct = l / t * 100;
-    const msg = `${label}下載中 ${Math.round(pct)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
+    const msg = cached ? `${label}已下載過，從本機載入中 ${Math.round(pct)}%（不會重複下載）` : `${label}下載中 ${Math.round(pct)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
     status(running ? `辨識中（即時辨識）｜背景${msg}` : msg); $('localResult').textContent = msg;
-    if (kind) setModelRow(kind, { pct, state: 'load', text: `${Math.round(pct)}%・${Math.round(l / 1048576)}/${Math.round(t / 1048576)} MB` });
+    if (kind) setModelRow(kind, { pct, state: 'load', text: cached ? `本機載入 ${Math.round(pct)}%` : `下載 ${Math.round(pct)}%・${Math.round(l / 1048576)}/${Math.round(t / 1048576)} MB` });
   };
 }
 async function loadTf() { tf = tf || await import(CDN.transformers); tf.env.allowLocalModels = false; }
 async function loadAsr() {
   if (localAsr && localAsrId === S.localAsr) return;
-  setModelRow('asr', { desc: S.localAsr.split('/')[1], state: 'load', text: '準備中…', pct: 0 });
+  const asrCached = await isModelCached(S.localAsr);
+  setModelRow('asr', { desc: S.localAsr.split('/')[1] + (asrCached ? '（已下載過）' : '（需下載）'), state: 'load', text: asrCached ? '本機載入中…' : '準備下載…', pct: 0 });
   status('載入語音辨識程式…'); await loadTf();
   const gpu = await hasWebGPU();
   const label = `語音模型（${S.localAsr.split('/')[1]}）`;
@@ -272,7 +285,7 @@ async function loadAsr() {
       if (!f16 && /large-v3-ONNX/.test(S.localAsr)) { S.localAsr = 'onnx-community/whisper-large-v3-turbo'; $('localAsr').value = S.localAsr; save(); }
       dtype = { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
     }
-    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label, 'asr') });
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label, 'asr', asrCached) });
   } catch (e) {
     // GPU 載入失敗時，自動改用 CPU 版 small 模型
     console.warn(e); status('GPU 載入失敗，改用 CPU 版 Whisper small…');
@@ -281,7 +294,7 @@ async function loadAsr() {
     localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: 'wasm', dtype: 'q8', progress_callback: progressReporter('語音模型（whisper-small）', 'asr') });
   }
   localAsrId = S.localAsr;
-  setModelRow('asr', { desc: S.localAsr.split('/')[1] + (gpu ? '（GPU）' : '（CPU）'), pct: 100, state: 'ok', text: '✓ 已就緒' });
+  setModelRow('asr', { desc: S.localAsr.split('/')[1] + (gpu ? '（GPU，已存在本機）' : '（CPU，已存在本機）'), pct: 100, state: 'ok', text: '✓ 已就緒' });
 }
 // 翻譯模型跑在 Worker 裡（獨立記憶體）
 let mtWorker = null, mtSeq = 0; const mtWait = {};
@@ -303,12 +316,13 @@ let mtLoading = null;
 async function loadMt() {
   if (localMt) return;
   if (mtLoading) return mtLoading;
-  setModelRow('mt', { desc: S.localMt.split('/')[1], state: 'load', text: '準備中…', pct: 0 });
+  const mtCached = await isModelCached(S.localMt);
+  setModelRow('mt', { desc: S.localMt.split('/')[1] + (mtCached ? '（已下載過）' : '（需下載）'), state: 'load', text: mtCached ? '本機載入中…' : '準備下載…', pct: 0 });
   mtLoading = (async () => {
     try {
-      await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers }, progressReporter('翻譯模型', 'mt'));
+      await mtCall({ type: 'load', model: S.localMt, cdn: CDN.transformers }, progressReporter('翻譯模型', 'mt', mtCached));
       localMt = async (text, opts) => [{ translation_text: (await mtCall({ type: 'translate', text, opts })).text }];
-      setModelRow('mt', { pct: 100, state: 'ok', text: '✓ 已就緒' });
+      setModelRow('mt', { desc: S.localMt.split('/')[1] + '（已存在本機）', pct: 100, state: 'ok', text: '✓ 已就緒' });
     } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
     finally { mtLoading = null; }
   })();
@@ -653,7 +667,7 @@ $('subShowSrc').onchange = e => { S.subShowSrc = e.target.checked; applySubCfg()
 applySubCfg();
 
 function showSub(src, dst) {
-  for (const ps of [$('pageSub'), $('previewSubA')]) { ps.style.display = 'block'; ps.querySelector('.s').textContent = src; ps.querySelector('.d').textContent = dst; }
+  for (const ps of [$('pageSub'), $('previewSubA'), $('sSub')]) { ps.style.display = ps.id === 'sSub' ? '' : 'block'; ps.querySelector('.s').textContent = src; ps.querySelector('.d').textContent = dst; }
   if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? src : '', text: dst });
   if (pipWin) { pipWin.document.getElementById('s').textContent = S.subShowSrc ? src : ''; pipWin.document.getElementById('d').textContent = dst; }
 }
@@ -678,25 +692,26 @@ async function openPip() {
 }
 
 // ---------------- 三種介面切換（A 控制中心 / B 極簡工具列 / C 工作台） ----------------
-const LAYOUT_NAME = { a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
+const LAYOUT_NAME = { s: '簡易', a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
 let prevLayout = 'c';
 function setLayout(k) {
   const wasMini = document.body.classList.contains('mini');
   if (S.layout !== 'b') prevLayout = S.layout;
   S.layout = k; save();
   document.body.classList.toggle('layout-a', k === 'a');
+  document.body.classList.toggle('layout-s', k === 's');
   document.body.classList.toggle('mini', k === 'b');
   $('btnLayout').textContent = '介面：' + LAYOUT_NAME[k];
   $('btnExpand').classList.toggle('hidden', k !== 'b');
   document.querySelectorAll('.lay').forEach(b => b.classList.toggle('cur', b.dataset.layout === k));
   // 字幕設定：A 放在控制中心卡片裡，其他放在左欄下方
-  (k === 'a' ? $('aSubHost') : document.querySelector('.left')).appendChild(document.querySelector('.subcfg'));
+  (k === 'a' ? $('aSubHost') : k === 's' ? $('sSubHost') : document.querySelector('.left')).appendChild(document.querySelector('.subcfg'));
   if (desktop && (k === 'b') !== wasMini) desktop.setMini(k === 'b');
   if (k === 'b' && !desktop) status('網頁版的 B 介面只會收合畫面；要讓工具列浮在所有視窗最上層，請使用桌面版。');
   if (k === 'a') refreshA();
 }
 $('btnLayout').onclick = () => $('dlgLayout').showModal();
-$('btnExpand').onclick = () => setLayout(prevLayout === 'b' ? 'c' : prevLayout);
+$('btnExpand').onclick = () => setLayout(prevLayout === 'b' ? 's' : prevLayout);
 document.querySelectorAll('.lay').forEach(b => b.onclick = () => { setLayout(b.dataset.layout); $('dlgLayout').close(); });
 
 function refreshA() {
@@ -708,6 +723,18 @@ $('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML 
 $('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aOpen').onclick = () => { $('advanced').open = true; dlg.showModal(); };
 dlg.addEventListener('close', refreshA);
+
+// 簡易模式的控制項（和上方的語言選單同步）
+fillSelect($('sSrc'), LANGS.map(l => ({ value: l.id, label: l.name })), S.srcLang);
+fillSelect($('sDst'), LANGS.filter(l => l.id !== 'auto').map(l => ({ value: l.id, label: l.name })), S.dstLang);
+$('sSrc').onchange = e => { S.srcLang = $('srcLang').value = e.target.value; save(); };
+$('sDst').onchange = e => { S.dstLang = $('dstLang').value = e.target.value; save(); };
+$('srcLang').addEventListener('change', e => { $('sSrc').value = e.target.value; });
+$('dstLang').addEventListener('change', e => { $('sDst').value = e.target.value; });
+$('sStart').onclick = () => $('btnStart').click();
+new MutationObserver(() => { $('sStart').textContent = $('btnStart').textContent.replace('開始', '開始翻譯'); $('sStart').classList.toggle('rec', $('btnStart').classList.contains('rec')); $('sStart').disabled = $('btnStart').disabled; })
+  .observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
+$('sAdvanced').onclick = () => setLayout('c');
 
 // ---------------- 左右大小拖曳 ----------------
 const layoutEl = document.querySelector('.layout'), splitter = $('splitter');
