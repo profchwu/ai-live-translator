@@ -817,12 +817,13 @@ function liveLineStore() {
 
 function startGeminiLive() {
   const lines = liveLineStore();
-  const sess = { kind: 'gemini', ws: null, buf: [], bufLen: 0, closed: false, alt: !!S.gemAlt, retries: 0, model: '' };
+  const sess = { kind: 'gemini', ws: null, buf: [], bufLen: 0, closed: false, inside: !!S.gemInside, retries: 0, model: '' };
   const setup = () => {
     const gen = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: GEM_LANG[S.dstLang] || L(S.dstLang).iso || 'en', echoTargetLanguage: true } };
     const tr = { inputAudioTranscription: {}, outputAudioTranscription: {} };
-    // 官方文件把轉錄設定寫在 generationConfig 內；一般 Live API 放在 setup 最外層。第一種被拒絕就自動改用第二種。
-    return { setup: sess.alt ? { model: 'models/' + sess.model, generationConfig: gen, ...tr } : { model: 'models/' + sess.model, generationConfig: { ...gen, ...tr } } };
+    // 實測（2026-12）：轉錄設定要放在 setup 最外層，translationConfig 放在 generationConfig 內。
+    // 萬一 Google 之後改格式（回報 Unknown name），自動改用另一種寫法再試一次。
+    return { setup: sess.inside ? { model: 'models/' + sess.model, generationConfig: { ...gen, ...tr } } : { model: 'models/' + sess.model, generationConfig: gen, ...tr } };
   };
   // 什麼時候算「一句結束」：模型回報 turnComplete、譯文出現句號且原文也停了，或 1.6 秒沒有新文字
   const endTimer = setInterval(() => {
@@ -855,7 +856,7 @@ function startGeminiLive() {
     ws.onclose = (ev) => {
       clearTimeout(to);
       if (!ready) {
-        if (!sess.alt && /unknown name|invalid json|cannot find field/i.test(ev.reason)) { sess.alt = true; S.gemAlt = true; save(); connect().then(resolve, reject); return; }
+        if (!sess.flipped && /unknown name|cannot find field/i.test(ev.reason)) { sess.flipped = true; sess.inside = !sess.inside; S.gemInside = sess.inside; save(); connect().then(resolve, reject); return; }
         reject(new Error(geminiErr(ev))); return;
       }
       if (!sess.closed && running) reconnect(ev);
