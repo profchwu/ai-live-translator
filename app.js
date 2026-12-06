@@ -44,14 +44,15 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 5,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 6,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
-  maxSeg: 8, silenceMs: 700, vocab: '',
+  maxSeg: 6, silenceMs: 500, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
 if ((S.v || 1) < 5) { S.layout = 's'; }
 if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'auto'; S.engine = 'local'; } S.localAsr = ''; }
-if ((S.v || 1) < 5) { S.v = 5; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 6) { S.maxSeg = 6; S.silenceMs = 500; }
+if ((S.v || 1) < 6) { S.v = 6; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -601,6 +602,34 @@ function onAudio(raw, rate) {
   if (inSpeech) segBuf.push(x); else { preRoll.push(x); if (preRoll.length > 4) preRoll.shift(); }
   const segMs = segBuf.reduce((n, a) => n + a.length, 0) / 16;
   if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || segMs >= S.maxSeg * 1000)) flushSegment();
+  else if (inSpeech && segMs > 900 && S.engine === 'local' && !busy && !interimBusy && Date.now() - lastInterim > 700) interim();
+}
+// 邊說邊出字：說話中每 0.7 秒用目前聽到的內容先辨識一次，先顯示原文字幕
+let interimBusy = null, lastInterim = 0, interimSeq = 0;
+function interim() {
+  lastInterim = Date.now();
+  const total = segBuf.reduce((n, a) => n + a.length, 0);
+  const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; }
+  const my = ++interimSeq;
+  interimBusy = (async () => {
+    try {
+      const txt = await transcribeLocal(all, S.srcLang);
+      if (my === interimSeq && txt && !HALLU.some(r => r.test(txt)) && inSpeech) {
+        showSub(txt, '…');
+        quickTranslate(txt).then(d => { if (d && my === interimSeq && inSpeech) showSub(txt, d); });
+      }
+    } catch {}
+  })().finally(() => { interimBusy = null; });
+}
+let lastDst = '';
+// 中途字幕的快速翻譯：只用 Chrome 內建翻譯（很快）；沒有的話等整句說完再翻
+async function quickTranslate(txt) {
+  if (S.engine !== 'local') return null;
+  const src = S.srcLang === 'auto' ? guessLang(txt) : S.srcLang;
+  if (L(src).nllb === L(S.dstLang).nllb) return txt;
+  const ct = chromeTr[src + '>' + S.dstLang];
+  if (!ct) return null;
+  try { return (await ct.translate(txt)).trim(); } catch { return null; }
 }
 function flushSegment() {
   const total = segBuf.reduce((n, a) => n + a.length, 0);
@@ -612,25 +641,34 @@ function flushSegment() {
 
 // Whisper 在無聲時常見的幻覺句子
 const HALLU = [/^(thank you|thanks) for watching/i, /字幕由.*提供/, /請不吝點贊|订阅|訂閱.*頻道/, /^\W*$/, /^(you|ok)\.?$/i, /ご視聴ありがとう/];
+// 辨識與翻譯分開跑：辨識完立刻顯示原文，翻譯在背景（另一個執行緒）進行，不會擋住下一句的辨識
+let mtChain = Promise.resolve();
 async function pump() {
   if (busy) return; busy = true;
   while (queue.length) {
-    if (queue.length > 3 && S.engine === 'local') status(`電腦處理不及（排隊 ${queue.length} 段），建議到設定把 Whisper 模型改成 large-v3-turbo 或 small。`, true);
+    if (interimBusy) await interimBusy;
+    interimSeq++; // 取消還在跑的中途字幕
+    if (queue.length > 3 && S.engine === 'local') status(`電腦處理不及（排隊 ${queue.length} 段），建議到設定把 Whisper 模型改成 large-v3-turbo。`, true);
     const item = queue.shift();
     const entry = addEntry(item.at);
     try {
       const src = S.engine === 'online' ? await transcribeOnline(item.samples, S.srcLang) : await transcribeLocal(item.samples, S.srcLang);
       if (!src || HALLU.some(r => r.test(src))) { removeEntry(entry); continue; }
       entry.src = src; renderEntry(entry); showSub(src, '…');
-      const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
-      let dst;
-      if (L(srcGuess).nllb === L(S.dstLang).nllb) dst = src;
-      else if (S.engine === 'online') dst = await translateOnline(src, S.srcLang, S.dstLang);
-      else dst = await translateLocal(src, S.srcLang, S.dstLang);
-      entry.dst = dst; entry.pending = false; renderEntry(entry); showSub(src, dst);
+      mtChain = mtChain.then(async () => {
+        try {
+          const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
+          let dst;
+          if (L(srcGuess).nllb === L(S.dstLang).nllb) dst = src;
+          else if (S.engine === 'online') dst = await translateOnline(src, S.srcLang, S.dstLang);
+          else dst = await translateLocal(src, S.srcLang, S.dstLang);
+          entry.dst = dst; entry.pending = false; renderEntry(entry); lastDst = dst;
+          if (entries[entries.length - 1] === entry || !inSpeech) showSub(src, dst);
+        } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); }
+      });
     } catch (e) {
       entry.dst = '（錯誤：' + e.message + '）'; entry.pending = false; renderEntry(entry);
-      status('辨識或翻譯失敗：' + e.message, true);
+      status('辨識失敗：' + e.message, true);
     }
   }
   busy = false;
@@ -883,6 +921,7 @@ async function preloadLocalModels() {
   preloadState = 'loading';
   try {
     if (navigator.storage?.persist) await navigator.storage.persist().catch(() => {});
+    if (S.srcLang !== 'auto') chromeTranslator(S.srcLang, S.dstLang).catch(() => {}); // Chrome 內建翻譯若已可用就先準備好
     await new Promise(r => setTimeout(r, 800)); // 等 GPU 偵測完成
     await loadAsr();
     await loadMt();
