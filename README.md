@@ -60,5 +60,5 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 - 網頁設有內容安全政策（CSP），只允許從 jsDelivr 載入固定版本的程式庫。
 
 ## 授權
-本專案程式碼採 [MIT 授權](LICENSE)。第三方程式庫與 AI 模型的授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本專案程式碼為作者個人使用，保留所有權利。第三方程式庫與 AI 模型的授權見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 **注意：NLLB-200 翻譯模型僅限非商業用途**；商業用途請在設定改選 M2M100（MIT），或使用 Chrome 內建翻譯／線上 API。
