@@ -231,7 +231,15 @@ $('localAsr').onchange = e => { S.localAsr = e.target.value; save(); };
 $('asrMode').value = S.asrMode; $('asrMode').onchange = e => { S.asrMode = e.target.value; save(); };
 
 // 下載進度：彙總所有檔案，同時顯示在狀態列與設定頁
-function progressReporter(label) {
+function setModelRow(kind, { pct, desc, state, text }) {
+  const row = $('mrow-' + kind); if (!row) return;
+  if (desc != null) row.querySelector('.mdesc').textContent = desc;
+  if (pct != null) { const v = Math.max(0, Math.min(100, Math.round(pct))); row.querySelector('.bar i').style.width = v + '%'; row.querySelector('.bar').setAttribute('aria-valuenow', v); }
+  if (state) { row.className = 'mrow ' + state; const s = row.querySelector('.mstate'); s.className = 'mstate ' + state; s.textContent = text || ''; }
+  const all = ['asr', 'mt'].every(k => $('mrow-' + k).classList.contains('ok'));
+  $('modelPanel').classList.toggle('compact', all);
+}
+function progressReporter(label, kind) {
   const files = {};
   return (p) => {
     let l = 0, t = 0;
@@ -239,14 +247,20 @@ function progressReporter(label) {
     else if (p.status === 'progress' && p.total) {
       files[p.file] = { loaded: p.loaded, total: p.total };
       for (const f of Object.values(files)) { l += f.loaded; t += f.total; }
-    } else { if (p.status === 'ready') status(`${label}載入完成，準備中…`); return; }
-    const msg = `${label}下載中 ${Math.round(l / t * 100)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
+    } else {
+      if (p.status === 'ready') { status(`${label}載入完成，準備中…`); if (kind) setModelRow(kind, { pct: 100, state: 'load', text: '啟動中…' }); }
+      return;
+    }
+    const pct = l / t * 100;
+    const msg = `${label}下載中 ${Math.round(pct)}%（${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB）。只有第一次需要下載，之後可離線使用。`;
     status(running ? `辨識中（即時辨識）｜背景${msg}` : msg); $('localResult').textContent = msg;
+    if (kind) setModelRow(kind, { pct, state: 'load', text: `${Math.round(pct)}%・${Math.round(l / 1048576)}/${Math.round(t / 1048576)} MB` });
   };
 }
 async function loadTf() { tf = tf || await import(CDN.transformers); tf.env.allowLocalModels = false; }
 async function loadAsr() {
   if (localAsr && localAsrId === S.localAsr) return;
+  setModelRow('asr', { desc: S.localAsr.split('/')[1], state: 'load', text: '準備中…', pct: 0 });
   status('載入語音辨識程式…'); await loadTf();
   const gpu = await hasWebGPU();
   const label = `語音模型（${S.localAsr.split('/')[1]}）`;
@@ -258,19 +272,25 @@ async function loadAsr() {
       if (!f16 && /large-v3-ONNX/.test(S.localAsr)) { S.localAsr = 'onnx-community/whisper-large-v3-turbo'; $('localAsr').value = S.localAsr; save(); }
       dtype = { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' };
     }
-    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label) });
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: gpu ? 'webgpu' : 'wasm', dtype, progress_callback: progressReporter(label, 'asr') });
   } catch (e) {
     // GPU 載入失敗時，自動改用 CPU 版 small 模型
     console.warn(e); status('GPU 載入失敗，改用 CPU 版 Whisper small…');
     S.localAsr = 'onnx-community/whisper-small'; $('localAsr').value = S.localAsr; save();
-    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: 'wasm', dtype: 'q8', progress_callback: progressReporter('語音模型（whisper-small）') });
+    setModelRow('asr', { desc: 'whisper-small（CPU）', state: 'load', text: '改用 CPU…', pct: 0 });
+    localAsr = await tf.pipeline('automatic-speech-recognition', S.localAsr, { device: 'wasm', dtype: 'q8', progress_callback: progressReporter('語音模型（whisper-small）', 'asr') });
   }
   localAsrId = S.localAsr;
+  setModelRow('asr', { desc: S.localAsr.split('/')[1] + (gpu ? '（GPU）' : '（CPU）'), pct: 100, state: 'ok', text: '✓ 已就緒' });
 }
 async function loadMt() {
   if (localMt) return;
+  setModelRow('mt', { desc: S.localMt.split('/')[1], state: 'load', text: '準備中…', pct: 0 });
   await loadTf();
-  localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progressReporter('翻譯模型') });
+  try {
+    localMt = await tf.pipeline('translation', S.localMt, { dtype: 'q8', progress_callback: progressReporter('翻譯模型', 'mt') });
+  } catch (e) { setModelRow('mt', { state: 'err', text: '✗ 載入失敗' }); throw e; }
+  setModelRow('mt', { pct: 100, state: 'ok', text: '✓ 已就緒' });
 }
 async function needMt(src, dst) {
   if (src === 'auto') return !('Translator' in self);
@@ -776,7 +796,38 @@ async function preloadLocalModels() {
     $('localResult').innerHTML = '<span class="ok">✓ 本機語音與翻譯模型已就緒，可離線使用。</span>';
     if (!running) status(`✓ 最準的本機模型已就緒（語音 ${S.localAsr.split('/')[1]}、翻譯 ${S.localMt.split('/')[1]}），可離線使用。按「● 開始」說話。`);
     else if (rec && S.asrMode === 'auto') upgradeToWhisper();
-  } catch (e) { preloadState = 'idle'; console.warn(e); if (!running) status('本機模型下載失敗：' + e.message + '。可重新整理再試。', true); }
+  } catch (e) { preloadState = 'idle'; console.warn(e); for (const k of ['asr', 'mt']) if (!$('mrow-' + k).classList.contains('ok')) setModelRow(k, { state: 'err', text: '✗ 下載失敗' }); $('btnRetryModels').classList.remove('hidden'); if (!running) status('本機模型下載失敗：' + e.message + '。請確認網路後按「重新下載模型」。', true); }
+}
+$('btnRetryModels').onclick = () => { $('btnRetryModels').classList.add('hidden'); tf = null; preloadLocalModels(); };
+function __noop() {
 }
 preloadLocalModels();
+
+// 環境檢查
+async function runChecks() {
+  const chips = [];
+  const add = (cls, text, title = '') => chips.push(`<span class="chip ${cls}" title="${esc(title)}">${esc(text)}</span>`);
+  const isChrome = /Chrome\//.test(navigator.userAgent);
+  add(isChrome ? 'ok' : 'warn', isChrome ? '✓ 瀏覽器 Chrome/Edge' : '! 建議用 Chrome 或 Edge');
+  let gpu = false, f16 = false;
+  try { const ad = navigator.gpu && await navigator.gpu.requestAdapter(); gpu = !!ad; f16 = !!ad && ad.features.has('shader-f16'); } catch {}
+  add(gpu ? 'ok' : 'warn', gpu ? (f16 ? '✓ GPU 加速（支援 fp16）' : '✓ GPU 加速') : '! 沒有 GPU 加速（會用 CPU，較慢）');
+  try {
+    const p = await navigator.permissions.query({ name: 'microphone' });
+    const show = () => { const m = { granted: ['ok', '✓ 麥克風已允許'], prompt: ['warn', '! 麥克風：按開始時會詢問'], denied: ['bad', '✗ 麥克風被封鎖（點網址列左邊圖示開啟）'] }[p.state]; return m; };
+    add(...show()); p.onchange = runChecks;
+  } catch { add('warn', '? 麥克風狀態未知'); }
+  add(SR ? 'ok' : 'warn', SR ? '✓ 即時辨識可用' : '! 沒有即時辨識（會直接用 Whisper）');
+  add('Translator' in self ? 'ok' : 'warn', 'Translator' in self ? '✓ Chrome 內建翻譯' : '! 沒有 Chrome 內建翻譯（用 NLLB）');
+  add('documentPictureInPicture' in window || desktop ? 'ok' : 'bad', 'documentPictureInPicture' in window || desktop ? '✓ 浮動字幕可用' : '✗ 不支援浮動字幕（請用 Chrome/Edge）');
+  try {
+    const est = await navigator.storage.estimate(); const freeGB = (est.quota - est.usage) / 1073741824;
+    const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    add(freeGB > 4 ? 'ok' : 'bad', `${freeGB > 4 ? '✓' : '✗'} 可用空間 ${freeGB.toFixed(0)} GB${persisted ? '（模型會保留）' : ''}`);
+  } catch {}
+  add(navigator.onLine ? 'ok' : 'warn', navigator.onLine ? '✓ 網路已連線' : '! 離線中（只能用已下載的本機模型）');
+  $('checks').innerHTML = chips.join('');
+}
+runChecks();
+window.addEventListener('online', runChecks); window.addEventListener('offline', runChecks);
 setLayout(new URLSearchParams(location.search).get('layout') || S.layout || 'c');

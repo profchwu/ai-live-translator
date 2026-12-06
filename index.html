@@ -25,7 +25,12 @@
   <button id="btnExpand" class="ghost hidden">展開</button>
 </header>
 
-<div id="statusBar" class="status">尚未開始。請先到「設定」輸入 API Key，或切換成「本機離線」。</div>
+<div id="statusBar" class="status">準備中…</div>
+<section id="modelPanel" class="mpanel" aria-label="模型與環境狀態">
+  <div class="mrow" id="mrow-asr"><span class="mname">語音辨識模型</span><span class="mdesc">—</span><div class="bar" role="progressbar" aria-label="語音辨識模型下載進度" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="mstate wait">等待中</span></div>
+  <div class="mrow" id="mrow-mt"><span class="mname">翻譯模型</span><span class="mdesc">—</span><div class="bar" role="progressbar" aria-label="翻譯模型下載進度" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="mstate wait">等待中</span></div>
+  <div class="row"><div class="checks" id="checks" aria-label="環境檢查"></div><button id="btnRetryModels" class="ghost sm hidden">重新下載模型</button></div>
+</section>
 
 <main class="layout">
   <section class="left">

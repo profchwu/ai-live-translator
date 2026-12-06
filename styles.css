@@ -118,3 +118,26 @@ details#advanced[open] summary{margin-bottom:10px}
 
 .foot{padding:6px 20px;border-top:1px solid var(--line)}
 body.mini .foot{display:none}
+
+/* 模型下載進度與環境檢查 */
+.mpanel{background:#fff;border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-direction:column;gap:8px}
+.mrow{display:grid;grid-template-columns:110px minmax(120px,260px) minmax(160px,1fr) 150px;gap:12px;align-items:center;font-size:13px}
+.mname{font-weight:700}
+.mdesc{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:14px;background:#ECEAE2;border-radius:999px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .3s}
+.mrow.ok .bar i{background:#1A7F37}
+.mrow.err .bar i{background:#B42318}
+.mstate{font-size:12px;font-weight:700;text-align:right}
+.mstate.wait{color:var(--muted)}.mstate.load{color:var(--accent)}.mstate.ok{color:#1A7F37}.mstate.err{color:#B42318}
+.checks{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:#F6F5F0}
+.chip.ok{color:#1A7F37;border-color:#B7E1C1;background:#EEF9F1}
+.chip.warn{color:#9A6700;border-color:#F0D58A;background:#FFF8E1}
+.chip.bad{color:#B42318;border-color:#F5C2BD;background:#FEF3F2}
+.mpanel.compact .mrow{display:none}
+body.mini .mpanel{display:none}
+body.layout-a .mpanel{background:#181B22}
+body.layout-a .bar{background:#2A3140}
+body.layout-a .chip{background:#22262F}
+@media (max-width:900px){.mrow{grid-template-columns:1fr 1fr}.mrow .bar{grid-column:1/-1}}
