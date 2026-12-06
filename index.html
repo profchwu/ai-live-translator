@@ -14,8 +14,8 @@
   <span class="arrow" aria-hidden="true">→</span>
   <label class="inline">輸出語言 <select id="dstLang"></select></label>
   <div class="seg" role="group" aria-label="引擎">
-    <button id="engOnline" class="on">線上 AI</button>
-    <button id="engLocal">本機離線</button>
+    <button id="engLocal">免費・免 Key</button>
+    <button id="engOnline" class="on">線上 AI（需 Key）</button>
   </div>
   <button id="btnSettings" class="ghost">設定</button>
   <button id="btnStart" class="primary">● 開始</button>
@@ -62,7 +62,7 @@
       <div class="row">
         <button id="btnPickScreen" class="ghost">選擇畫面</button>
         <button id="btnOcr" class="ghost">翻譯目前畫面上的文字</button>
-        <span class="muted small" id="ocrHint">（線上模式用 AI 視覺模型；本機模式用 OCR＋本機翻譯）</span>
+        <span class="muted small" id="ocrHint">（免費模式用本機 OCR＋翻譯；線上模式用 AI 視覺模型）</span>
       </div>
       <div id="ocrOut" class="docout hidden"></div>
     </div>
@@ -127,7 +127,33 @@
       </label>
     </fieldset>
 
+
     <fieldset>
+      <legend>免費模式（不需 API Key、不需上網分析）</legend>
+      <label>語音辨識模型
+        <select id="localAsr">
+          <option value="onnx-community/whisper-large-v3-turbo">Whisper large-v3-turbo（最準，建議有獨立顯卡）</option>
+          <option value="onnx-community/whisper-small">Whisper small（準確與速度平衡）</option>
+          <option value="onnx-community/whisper-base">Whisper base（較快）</option>
+          <option value="onnx-community/whisper-tiny">Whisper tiny（最快，準度低）</option>
+        </select>
+      </label>
+      <label>翻譯模型
+        <select id="localMt">
+          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言）</option>
+        </select>
+      </label>
+      <div class="row">
+        <button type="button" id="btnLoadLocal" class="ghost">先下載並載入本機模型</button>
+      </div>
+      <div id="localResult" class="muted small">第一次使用會下載模型（約數百 MB 至 1.5 GB），之後可完全離線使用。<span id="gpuInfo"></span></div>
+      <p class="muted small">翻譯會優先用 Chrome 內建翻譯（更快），不支援的語言改用 NLLB。摘要用 Chrome 內建 AI；若上方有設定 API Key 或 Ollama，則改用那個模型（較完整）。</p>
+      <label class="inline"><input type="checkbox" id="localSummaryOnline" checked> 有設定 API Key／Ollama 時，摘要使用該模型</label>
+    </fieldset>
+
+    <details id="advanced">
+      <summary><b>進階：使用 API Key（線上 AI，可能更準）</b></summary>
+      <fieldset>
       <legend>線上 AI（OpenAI 相容 API）</legend>
       <label>服務
         <select id="provider">
@@ -149,28 +175,7 @@
       <label>畫面文字辨識模型（需支援圖片）<select id="visionModel"></select></label>
       <p class="muted small">API Key 只存在這台電腦的瀏覽器儲存區，不會上傳到其他地方。</p>
     </fieldset>
-
-    <fieldset>
-      <legend>本機離線模式（不需上網分析）</legend>
-      <label>語音辨識模型
-        <select id="localAsr">
-          <option value="onnx-community/whisper-large-v3-turbo">Whisper large-v3-turbo（最準，建議有獨立顯卡）</option>
-          <option value="onnx-community/whisper-small">Whisper small（準確與速度平衡）</option>
-          <option value="onnx-community/whisper-base">Whisper base（較快）</option>
-          <option value="onnx-community/whisper-tiny">Whisper tiny（最快，準度低）</option>
-        </select>
-      </label>
-      <label>翻譯模型
-        <select id="localMt">
-          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言）</option>
-        </select>
-      </label>
-      <div class="row">
-        <button type="button" id="btnLoadLocal" class="ghost">先下載並載入本機模型</button>
-      </div>
-      <div id="localResult" class="muted small">第一次使用會下載模型（約數百 MB 至 1.5 GB），之後可完全離線使用。<span id="gpuInfo"></span></div>
-      <label class="inline"><input type="checkbox" id="localSummaryOnline" checked> 本機模式下，摘要仍使用上方的線上（或 Ollama）模型</label>
-    </fieldset>
+    </details>
 
     <fieldset>
       <legend>辨識細節</legend>

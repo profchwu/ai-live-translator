@@ -111,3 +111,7 @@ body.layout-a .ok{color:#4ADE80} body.layout-a .bad{color:#FF8A80}
 .splitter:hover::after,.splitter:focus::after,.splitter.drag::after{background:var(--accent)}
 body.dragging{user-select:none;cursor:col-resize}
 @media (max-width:900px){.left{flex:1 1 100%}.splitter{display:none}}
+
+details#advanced{border:1px dashed #D6D3C8;border-radius:10px;padding:10px 12px}
+details#advanced summary{cursor:pointer;font-size:13px}
+details#advanced[open] summary{margin-bottom:10px}

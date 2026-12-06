@@ -43,7 +43,7 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'online', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'display',
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'display',
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 8, silenceMs: 700, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
@@ -70,9 +70,9 @@ function setEngine(eng) {
   $('engOnline').classList.toggle('on', eng === 'online');
   $('engLocal').classList.toggle('on', eng === 'local');
   if (typeof refreshA === 'function' && document.body.classList.contains('layout-a')) refreshA();
-  status(eng === 'online' ? `線上 AI 模式：${baseUrl()}` : '本機離線模式：語音辨識與翻譯都在這台電腦上執行。');
+  status(eng === 'online' ? `線上 AI 模式：${baseUrl()}` : '免費模式（不需要 API Key）：語音辨識與翻譯都在這台電腦上執行，第一次會下載模型。');
 }
-$('engOnline').onclick = () => setEngine('online');
+$('engOnline').onclick = () => { setEngine('online'); if (!S.apiKey) { $('advanced').open = true; dlg.showModal(); status('線上 AI 需要 API Key：請在「進階」輸入。不想用 Key 就按「免費・免 Key」。'); } };
 $('engLocal').onclick = () => setEngine('local');
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
@@ -267,10 +267,27 @@ async function transcribeLocal(samples, srcId) {
   const r = await localAsr(samples, opts);
   return (r.text || '').trim();
 }
+// Chrome 內建翻譯（Translator API）：免 Key、在本機執行、速度快；不支援時改用 NLLB
+const chromeTr = {};
+const bcp = (id) => id === 'zh-TW' ? 'zh-Hant' : id === 'zh-CN' ? 'zh' : id;
+async function chromeTranslator(src, dst) {
+  if (!('Translator' in self)) return null;
+  const key = src + '>' + dst;
+  if (key in chromeTr) return chromeTr[key];
+  chromeTr[key] = null;
+  try {
+    const opts = { sourceLanguage: bcp(src), targetLanguage: bcp(dst) };
+    const av = await Translator.availability(opts);
+    if (av !== 'unavailable') chromeTr[key] = await Translator.create(opts);
+  } catch { chromeTr[key] = null; }
+  return chromeTr[key];
+}
 async function translateLocal(text, srcId, dstId) {
-  if (!localMt) await loadLocal();
   const src = srcId === 'auto' ? guessLang(text) : srcId;
   if (L(src).nllb === L(dstId).nllb) return text;
+  const ct = await chromeTranslator(src, dstId);
+  if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
+  if (!localMt) await loadLocal();
   const r = await localMt(text, { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
   return (r[0]?.translation_text || '').trim();
 }
@@ -304,7 +321,7 @@ function pickDesktopSource() {
 $('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法擷取畫面：' + e.message, true));
 
 async function start() {
-  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { dlg.showModal(); status('請先輸入 API Key，或切換成「本機離線」。', true); return; }
+  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status('請先輸入 API Key，或切換成「本機離線」。', true); return; }
   if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
   audioCtx = new AudioContext();
   const dest = audioCtx.createGain();
@@ -427,12 +444,26 @@ $('btnSaveAll').onclick = () => saveText(`逐字稿與摘要-${stamp()}.txt`, tr
 async function summarize() {
   const body = entries.filter(e => e.src).map(e => `[${fmtTime(e.at)}] ${e.src}`).join('\n');
   if (!body) { $('summary').textContent = '目前還沒有逐字稿內容。'; return; }
-  if (S.engine === 'local' && !S.localSummaryOnline) { $('summary').textContent = '本機模式下的摘要需要一個 LLM。請在設定中把服務設為 Ollama（本機）或線上 API，並勾選「摘要仍使用線上模型」。'; return; }
-  if (!S.llmModel) { $('summary').textContent = '請先到設定按「檢查可用模型」，選好翻譯／摘要模型。'; return; }
+  const useLlm = S.llmModel && (S.apiKey || /localhost/.test(baseUrl())) && (S.engine === 'online' || S.localSummaryOnline);
+  if (!useLlm) { await summarizeBuiltIn(body); return; }
   $('summary').textContent = 'AI 整理中…';
   const sys = `你是專業的會議記錄整理助理。請用${L(S.dstLang).name}整理以下逐字稿，格式：\n【主題】一句話\n【重點摘要】條列\n【決議事項】條列（沒有就寫「無」）\n【待辦事項】條列，含負責人與期限（逐字稿沒提到就寫「未提及」）\n【關鍵詞】\n不要編造逐字稿沒有的內容。`;
   try { $('summary').textContent = await chat([{ role: 'system', content: sys }, { role: 'user', content: body.slice(-60000) }], S.llmModel); $('summary').classList.remove('muted'); }
   catch (e) { $('summary').textContent = '摘要失敗：' + e.message; }
+}
+// 免 Key 摘要：Chrome 內建 AI（Summarizer API，Gemini Nano 在本機執行）
+async function summarizeBuiltIn(body) {
+  const out = $('summary');
+  if (!('Summarizer' in self)) { out.textContent = '免 Key 摘要需要較新版的 Chrome（內建 AI 摘要功能）。也可以在設定裡接本機 Ollama 或輸入 API Key。'; return; }
+  try {
+    out.textContent = '使用 Chrome 內建 AI 整理中（第一次會下載模型）…';
+    const sm = await Summarizer.create({ type: 'key-points', format: 'plain-text', length: 'long', outputLanguage: 'en',
+      monitor(m) { m.addEventListener('downloadprogress', e => { out.textContent = `下載 Chrome 內建 AI 模型 ${Math.round(e.loaded * 100)}%…`; }); } });
+    const textForSum = entries.filter(e => e.src).map(e => e.src).join('\n').slice(-12000);
+    const en = await sm.summarize(textForSum, { context: 'Meeting or lecture transcript.' });
+    out.textContent = '【重點摘要】（Chrome 內建 AI）\n' + (S.dstLang === 'en' ? en : await translateLocal(en, 'en', S.dstLang).catch(() => en));
+    out.classList.remove('muted');
+  } catch (e) { out.textContent = '內建 AI 摘要失敗：' + e.message + '。可以在設定裡接本機 Ollama 或輸入 API Key。'; }
 }
 $('btnSummary').onclick = summarize;
 setInterval(() => { if ($('autoSummary').checked && running) summarize(); }, 120000);
@@ -502,7 +533,7 @@ function refreshA() {
 }
 $('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
-$('aOpen').onclick = () => dlg.showModal();
+$('aOpen').onclick = () => { $('advanced').open = true; dlg.showModal(); };
 dlg.addEventListener('close', refreshA);
 
 // ---------------- 左右大小拖曳 ----------------
