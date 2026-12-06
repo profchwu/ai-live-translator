@@ -401,7 +401,7 @@ async function translateLocal(text, srcId, dstId) {
   if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
   if (!localMt) await loadMt();
   const m2m = /m2m100/i.test(S.localMt);
-  const r = await localMt(text, m2m ? { src_lang: L(src).iso, tgt_lang: L(dstId).iso } : { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb });
+  const r = await localMt(text, { ...(m2m ? { src_lang: L(src).iso, tgt_lang: L(dstId).iso } : { src_lang: L(src).nllb, tgt_lang: L(dstId).nllb }), num_beams: 1, max_new_tokens: 160 });
   return (r[0]?.translation_text || '').trim();
 }
 
@@ -615,21 +615,34 @@ function interim() {
     try {
       const txt = await transcribeLocal(all, S.srcLang);
       if (my === interimSeq && txt && !HALLU.some(r => r.test(txt)) && inSpeech) {
-        showSub(txt, '…');
-        quickTranslate(txt).then(d => { if (d && my === interimSeq && inSpeech) showSub(txt, d); });
+        showSub(txt, lastInterimDst || '…');
+        quickTranslate(txt).then(d => { if (d && my === interimSeq && inSpeech) { lastInterimDst = d; showSub(txt, d); } });
       }
     } catch {}
   })().finally(() => { interimBusy = null; });
 }
-let lastDst = '';
+let lastDst = '', lastInterimDst = '';
 // 中途字幕的快速翻譯：只用 Chrome 內建翻譯（很快）；沒有的話等整句說完再翻
+let qtBusy = false, qtPending = null;
 async function quickTranslate(txt) {
   if (S.engine !== 'local') return null;
   const src = S.srcLang === 'auto' ? guessLang(txt) : S.srcLang;
   if (L(src).nllb === L(S.dstLang).nllb) return txt;
   const ct = chromeTr[src + '>' + S.dstLang];
-  if (!ct) return null;
-  try { return (await ct.translate(txt)).trim(); } catch { return null; }
+  if (ct) { try { return (await ct.translate(txt)).trim(); } catch {} }
+  if (!localMt) return null;
+  // 本機翻譯模型：同時只翻一個半句，忙的時候只保留最新的一句，翻完再翻最新的
+  if (qtBusy) { qtPending = txt; return null; }
+  qtBusy = true;
+  try {
+    const r = await localMt(txt, { src_lang: L(src).nllb, tgt_lang: L(S.dstLang).nllb, num_beams: 1, max_new_tokens: 96 });
+    return (r[0]?.translation_text || '').trim();
+  } catch { return null; }
+  finally {
+    qtBusy = false;
+    if (qtPending && inSpeech) { const p = qtPending; qtPending = null; const my = interimSeq; quickTranslate(p).then(d => { if (d && my === interimSeq && inSpeech) showSub(p, d); }); }
+    else qtPending = null;
+  }
 }
 function flushSegment() {
   const total = segBuf.reduce((n, a) => n + a.length, 0);
@@ -647,7 +660,7 @@ async function pump() {
   if (busy) return; busy = true;
   while (queue.length) {
     if (interimBusy) await interimBusy;
-    interimSeq++; // 取消還在跑的中途字幕
+    interimSeq++; lastInterimDst = ''; // 取消還在跑的中途字幕
     if (queue.length > 3 && S.engine === 'local') status(`電腦處理不及（排隊 ${queue.length} 段），建議到設定把 Whisper 模型改成 large-v3-turbo。`, true);
     const item = queue.shift();
     const entry = addEntry(item.at);
