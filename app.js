@@ -605,18 +605,18 @@ function onAudio(raw, rate) {
   else if (inSpeech && segMs > 900 && S.engine === 'local' && !busy && !interimBusy && Date.now() - lastInterim > 700) interim();
 }
 // 邊說邊出字：說話中每 0.7 秒用目前聽到的內容先辨識一次，先顯示原文字幕
-let interimBusy = null, lastInterim = 0, interimSeq = 0;
+let interimBusy = null, lastInterim = 0, interimSeq = 0, interimId = 0, curSrc = '';
 function interim() {
   lastInterim = Date.now();
   const total = segBuf.reduce((n, a) => n + a.length, 0);
   const all = new Float32Array(total); let o = 0; for (const a of segBuf) { all.set(a, o); o += a.length; }
-  const my = ++interimSeq;
+  const my = ++interimSeq; const myId = ++interimId;
   interimBusy = (async () => {
     try {
       const txt = await transcribeLocal(all, S.srcLang);
       if (my === interimSeq && txt && !HALLU.some(r => r.test(txt)) && inSpeech) {
         showSub(txt, lastInterimDst || '…');
-        quickTranslate(txt).then(d => { if (d && my === interimSeq && inSpeech) { lastInterimDst = d; showSub(txt, d); } });
+        quickTranslate(txt).then(d => { if (d && myId === interimId && curSrc === txt) { lastInterimDst = d; showSub(txt, d); } });
       }
     } catch {}
   })().finally(() => { interimBusy = null; });
@@ -640,7 +640,7 @@ async function quickTranslate(txt) {
   } catch { return null; }
   finally {
     qtBusy = false;
-    if (qtPending && inSpeech) { const p = qtPending; qtPending = null; const my = interimSeq; quickTranslate(p).then(d => { if (d && my === interimSeq && inSpeech) showSub(p, d); }); }
+    if (qtPending) { const p = qtPending; qtPending = null; quickTranslate(p).then(d => { if (d && curSrc === p) { lastInterimDst = d; showSub(p, d); } }); }
     else qtPending = null;
   }
 }
@@ -762,6 +762,7 @@ $('subShowSrc').onchange = e => { S.subShowSrc = e.target.checked; applySubCfg()
 applySubCfg();
 
 function showSub(src, dst) {
+  curSrc = src;
   for (const ps of [$('pageSub'), $('previewSubA'), $('sSub')]) { ps.style.display = ps.id === 'sSub' ? '' : 'block'; ps.querySelector('.s').textContent = src; ps.querySelector('.d').textContent = dst; }
   if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? src : '', text: dst });
   if (pipWin) { pipWin.document.getElementById('s').textContent = S.subShowSrc ? src : ''; pipWin.document.getElementById('d').textContent = dst; }
