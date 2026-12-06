@@ -738,7 +738,8 @@ async function quickTranslate(txt, seg) {
   qtBusy = true;
   try {
     const d = ct ? (await ct.translate(txt)).trim() : await nllbTranslate(part, src, S.dstLang);
-    if (d && live && live.seg === seg && live.src.startsWith(txt.slice(0, Math.max(1, txt.length - 12)))) { live.dst = d; renderSubs(); }
+    // 避免譯文忽長忽短閃動：同一句話，新的譯文明顯比較短就不換
+    if (d && live && live.seg === seg && live.src.startsWith(txt.slice(0, Math.max(1, txt.length - 12))) && !(live.dst && live.dst !== '…' && d.length < live.dst.length * 0.7)) { live.dst = d; renderSubs(); }
   } catch {}
   finally {
     qtBusy = false;

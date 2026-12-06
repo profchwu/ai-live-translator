@@ -47,11 +47,17 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 - **A 控制中心**：深色面板，連線、模型、字幕設定集中在一頁。
 - **B 極簡工具列**：只剩一列工具列＋浮動字幕，按「展開」回到原本介面。
 
+## 最快最準：即時同步口譯（像 Gemini Live）
+設定 → 進階 → 「即時同步口譯」：
+- **Gemini 3.5 Live Translate（推薦）**：Google 專門做即時口譯的模型，邊說邊出原文和譯文。到 [Google AI Studio](https://aistudio.google.com/apikey) 免費申請 API Key，貼上後按「測試即時口譯連線」，再按「開始」。免費額度內不收費；付費約每分鐘 US$0.037（輸入 0.0053 + 輸出 0.0315，見 [Gemini API 價格](https://ai.google.dev/pricing)）。
+- **OpenAI Realtime**：gpt-live-transcribe 串流辨識（US$0.017／分鐘）＋ GPT 翻譯，使用下方 OpenAI API Key。
+
 ## 引擎
 | 模式 | 語音辨識 | 翻譯 | 摘要 |
 |---|---|---|---|
 | 線上 AI | 自動選最準的可用模型（gpt-4o-transcribe → whisper-large-v3 → …） | gpt-4.1 / gpt-4o 等 | 同翻譯模型 |
-| 本機離線 | Whisper large-v3-turbo（有 GPU）或 small（無 GPU），瀏覽器內執行 | NLLB-200 | 可接本機 Ollama，或用線上模型 |
+| 即時同步口譯 | Gemini Live Translate 或 OpenAI gpt-live-transcribe（串流） | 同一個模型／GPT | 同線上 AI |
+| 本機離線 | Whisper large-v3（有 GPU）或 small（無 GPU），瀏覽器內執行 | NLLB-200（顯示卡加速，翻簡體再轉台灣繁體用語） | 可接本機 Ollama，或用線上模型 |
 
 - 支援 OpenAI、Groq（有 Whisper 免費額度）、Ollama（本機 LLM）或任何 OpenAI 相容服務。
 - 本機模式第一次會下載模型（數百 MB 至約 1.5 GB），之後可離線使用。
@@ -64,7 +70,7 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 ## 隱私與安全
 - 本網站是純靜態網頁，沒有伺服器，不收集任何資料。
 - 免費模式的「即時辨識」使用 Chrome 內建語音辨識，語音會由 Google 的服務處理（同 Chrome 語音輸入）。重視隱私或要離線，請改用「Whisper 本機」：語音、畫面、文件都只在你的電腦上處理。
-- 線上模式：語音片段、截圖或文件文字會送到**你自己設定**的 API 服務。
+- 線上模式：語音片段、截圖或文件文字會送到**你自己設定**的 API 服務（即時口譯模式會把麥克風聲音即時串流給 Google 或 OpenAI）。
 - API Key 只存在你的瀏覽器（localStorage），不會進到 GitHub。在公用電腦使用後，請到「設定 → 進階」按「從這台電腦刪除 API Key」。
 - 網頁設有內容安全政策（CSP），只允許從 jsDelivr 載入固定版本的程式庫。
 
