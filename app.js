@@ -44,11 +44,12 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'display',
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'c', leftW: 60, audioSrc: 'mic', asrMode: 'webspeech', v: 2,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 8, silenceMs: 700, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
+if ((S.v || 1) < 2) { S.audioSrc = 'mic'; S.asrMode = 'webspeech'; S.engine = 'local'; S.v = 2; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -226,6 +227,7 @@ async function hasWebGPU() { try { return !!(navigator.gpu && await navigator.gp
   $('gpuInfo').textContent = gpu ? ' 偵測到 GPU 加速（WebGPU）。' : ' 沒有偵測到 WebGPU，將用 CPU 執行，建議選 small 或 base。';
 })();
 $('localAsr').onchange = e => { S.localAsr = e.target.value; save(); };
+$('asrMode').value = S.asrMode; $('asrMode').onchange = e => { S.asrMode = e.target.value; save(); };
 
 // 下載進度：彙總所有檔案，同時顯示在狀態列與設定頁
 function progressReporter(label) {
@@ -370,8 +372,49 @@ function pickDesktopSource() {
 }
 $('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法擷取畫面：' + e.message, true));
 
+// ---------------- 即時辨識（Chrome 內建 Web Speech）：不用下載，按下就能用麥克風 ----------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const SPEECH_LANG = { 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en-US', ja: 'ja-JP', ko: 'ko-KR', fr: 'fr-FR', de: 'de-DE', es: 'es-ES', it: 'it-IT', pt: 'pt-BR', ru: 'ru-RU', vi: 'vi-VN', th: 'th-TH', id: 'id-ID', ms: 'ms-MY', ar: 'ar-SA', hi: 'hi-IN' };
+const useWebSpeech = () => S.engine === 'local' && S.asrMode === 'webspeech' && S.audioSrc === 'mic' && !!SR;
+let rec = null, finalChain = Promise.resolve();
+function startWebSpeech() {
+  rec = new SR();
+  rec.lang = SPEECH_LANG[S.srcLang] || 'en-US';
+  rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i], txt = r[0].transcript.trim();
+      if (!txt) continue;
+      if (r.isFinal) handleFinal(txt); else showSub(txt, '…');
+    }
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { status('請允許這個網站使用麥克風（網址列左邊的圖示），然後再按「開始」。', true); stop(); }
+    else if (e.error === 'network') status('即時辨識需要網路。沒有網路時，請到設定把語音辨識改成「Whisper 本機」。', true);
+  };
+  rec.onend = () => { if (running && rec) { try { rec.start(); } catch {} } }; // 自動續聽
+  rec.start();
+}
+function handleFinal(src) {
+  const entry = addEntry(new Date()); entry.src = src; renderEntry(entry); showSub(src, '…');
+  finalChain = finalChain.then(async () => {
+    try {
+      const srcGuess = S.srcLang === 'auto' ? guessLang(src) : S.srcLang;
+      const dst = L(srcGuess).nllb === L(S.dstLang).nllb ? src : await translateLocal(src, S.srcLang, S.dstLang);
+      entry.dst = dst; entry.pending = false; renderEntry(entry); showSub(src, dst);
+    } catch (e) { entry.dst = '（翻譯失敗：' + e.message + '）'; entry.pending = false; renderEntry(entry); }
+  });
+}
+
 async function start() {
-  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status('請先輸入 API Key，或切換成「本機離線」。', true); return; }
+  if (S.engine === 'online' && !S.apiKey && !/localhost/.test(baseUrl())) { $('advanced').open = true; dlg.showModal(); status('請先輸入 API Key，或切換成「免費・免 Key」。', true); return; }
+  if (useWebSpeech()) {
+    running = true; startedAt = new Date();
+    startWebSpeech();
+    $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
+    status(`請開始說話（麥克風即時辨識）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
+    return;
+  }
   if (S.engine === 'local') { status('載入本機模型中（第一次會下載）…'); await loadLocal(); }
   status('模型就緒，正在開始收音…');
   audioCtx = new AudioContext();
@@ -394,6 +437,7 @@ async function start() {
 }
 function stop() {
   running = false;
+  if (rec) { const r = rec; rec = null; try { r.stop(); } catch {} }
   if (segBuf.length) flushSegment();
   try { proc && proc.disconnect(); } catch {}
   audioCtx && audioCtx.close(); audioCtx = null;

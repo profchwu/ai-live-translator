@@ -58,7 +58,7 @@
     <div id="tab-screen" class="tabpane active">
       <div class="stage">
         <video id="screenVideo" autoplay muted playsinline></video>
-        <div id="stageHint" class="hint">按「選擇畫面」分享 Google Meet、PDF、Word 或 PPT 視窗；<br>按「開始」後會辨識該畫面的聲音並即時翻譯。</div>
+        <div id="stageHint" class="hint">按右上角「● 開始」，對著麥克風說話就會即時辨識與翻譯。<br>想看著 PPT、PDF 或 Meet 翻譯，可按下方「選擇畫面」。</div>
         <div id="pageSub" class="pagesub"><div class="s"></div><div class="d"></div></div>
       </div>
       <div class="row">
@@ -122,8 +122,8 @@
       <legend>基本</legend>
       <label>聲音來源
         <select id="audioSrc">
-          <option value="display">分享畫面的聲音（Google Meet、影片、簡報）</option>
-          <option value="mic">麥克風（現場演講）</option>
+          <option value="mic">麥克風（預設）</option>
+          <option value="display">分享畫面的聲音（Google Meet、影片）</option>
           <option value="both">兩者</option>
         </select>
       </label>
@@ -131,8 +131,14 @@
 
 
     <fieldset>
-      <legend>免費模式（不需 API Key、不需上網分析）</legend>
-      <label>語音辨識模型
+      <legend>免費模式（不需 API Key）</legend>
+      <label>語音辨識方式
+        <select id="asrMode">
+          <option value="webspeech">即時辨識（Chrome 內建，免下載、按了就能用，只限麥克風，需要網路）</option>
+          <option value="whisper">Whisper 本機（最準、可離線、可聽會議分頁，第一次需下載模型）</option>
+        </select>
+      </label>
+      <label>Whisper 模型
         <select id="localAsr">
           <option value="onnx-community/whisper-large-v3-turbo">Whisper large-v3-turbo（最準，建議有獨立顯卡）</option>
           <option value="onnx-community/whisper-small">Whisper small（準確與速度平衡）</option>
@@ -227,7 +233,7 @@
   </form>
 </dialog>
 
-<footer class="foot muted small">本網站不收集任何資料。線上模式會把語音／畫面片段送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
+<footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>

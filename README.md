@@ -30,6 +30,10 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 ## 不用 API Key 也能用
 開啟後預設就是「免費・免 Key」模式：語音辨識（Whisper）與翻譯（Chrome 內建翻譯／NLLB）都在你的電腦上跑，摘要用 Chrome 內建 AI。第一次使用會下載模型，之後可離線。電腦沒有獨立顯卡時，建議在設定把語音模型改成 small。
 
+## 最簡單的用法
+打開網頁 → 按「● 開始」→ 允許麥克風 → 說話。預設用 Chrome 內建的即時辨識（免下載），英文翻成繁體中文。
+想要更準或離線，到「設定」把語音辨識改成「Whisper 本機」。
+
 ## 三步驟開始
 1. 預設就是「免費・免 Key」，不用設定。想用線上 AI 才到「設定 → 進階」貼上 API Key，按「檢查可用模型」（會自動選最準的模型）與「測試連線」。
 2. 按「● 開始」，選擇要翻譯的畫面（Google Meet、PDF、Word、PPT 視窗），記得勾選「分享音訊」。
@@ -56,7 +60,7 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 
 ## 隱私與安全
 - 本網站是純靜態網頁，沒有伺服器，不收集任何資料。
-- 免費模式：語音、畫面、文件都只在你的電腦上處理（第一次只會下載模型檔）。
+- 免費模式的「即時辨識」使用 Chrome 內建語音辨識，語音會由 Google 的服務處理（同 Chrome 語音輸入）。重視隱私或要離線，請改用「Whisper 本機」：語音、畫面、文件都只在你的電腦上處理。
 - 線上模式：語音片段、截圖或文件文字會送到**你自己設定**的 API 服務。
 - API Key 只存在你的瀏覽器（localStorage），不會進到 GitHub。在公用電腦使用後，請到「設定 → 進階」按「從這台電腦刪除 API Key」。
 - 網頁設有內容安全政策（CSP），只允許從 jsDelivr 載入固定版本的程式庫。
