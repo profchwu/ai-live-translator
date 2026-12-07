@@ -480,7 +480,7 @@ async function nllbTranslate(text, src, dstId) {
     outs.push(t);
   }
   let out = outs.join(/^zh|^ja/.test(dstId) ? '' : ' ');
-  if (/^zh|^ja/.test(dstId)) out = out.replace(/,(?!\d)\s*/g, '，').replace(/\.(?=\s|$|[^\x00-\x7F])\s*/g, '。').replace(/\?\s*/g, '？').replace(/!\s*/g, '！').replace(/;\s*/g, '；').replace(/:\s+/g, '：').replace(/，(?=[。！？]|$)/g, '');
+  if (/^zh|^ja/.test(dstId)) out = out.replace(/\.{2,}|…+/g, '…').replace(/,(?!\d)\s*/g, '，').replace(/\.(?=\s|$|[^\x00-\x7F])\s*/g, '。').replace(/\?\s*/g, '？').replace(/!\s*/g, '！').replace(/;\s*/g, '；').replace(/:\s+/g, '：').replace(/，(?=[。！？]|$)/g, '').replace(/…。/g, '…');
   return zhT ? toTaiwan(out) : out;
 }
 
