@@ -111,13 +111,6 @@ $('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').
 $('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
 $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
 $('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
-// 用量與額度設定
-$('uBudget').value = U.budget || ''; $('uFree').checked = U.free;
-$('uBudget').onchange = e => { U.budget = Math.max(0, Number(e.target.value) || 0); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
-$('uFree').onchange = e => { U.free = e.target.checked; localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
-$('uReset').onclick = () => { if (!confirm('確定把今天和本月的用量紀錄歸零？（不影響實際帳單）')) return; U.d = UZ(); U.m = UZ(); US = UZ(); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
-$('usageChip').onclick = () => { $('advanced').open = true; dlg.showModal(); $('usageBox').scrollIntoView({ block: 'center' }); };
-setTimeout(renderUsage, 0);
 // 即時同步口譯設定
 $('liveMode').value = S.liveMode; $('geminiKey').value = S.geminiKey;
 const syncLiveUi = () => { const g = S.liveMode === 'gemini'; $('gemKeyWrap').classList.toggle('hidden', !g); $('gemModelWrap').classList.toggle('hidden', !g); $('gemHelp').classList.toggle('hidden', !g); $('btnClearGemKey').classList.toggle('hidden', !g); };
@@ -852,6 +845,14 @@ function renderUsage() {
   box.innerHTML = `<table class="utable"><tr><th></th><th>送出的聲音</th><th>AI 回傳的聲音</th><th>翻譯文字 token</th><th>估計費用</th></tr>${row('這次', US)}${row('今天', U.d)}${row('本月', U.m)}</table>` +
     (U.budget > 0 ? `<p class="small">每月預算 ${fmtUsd(U.budget)}，本月已用約 ${fmtUsd(U.m.cost)}，<b>剩約 ${fmtUsd(Math.max(0, U.budget - U.m.cost))}</b>${!freeG && U.m.cost > 0 ? `（照這樣用，大約還能用 ${Math.max(0, Math.floor((U.budget - U.m.cost) / (U.m.cost / Math.max(1, U.m.inSec / 60))))} 分鐘）` : ''}。</p>` : '<p class="small muted">設定每月預算後，會顯示還剩多少。</p>');
 }
+
+// 用量與額度設定
+$('uBudget').value = U.budget || ''; $('uFree').checked = U.free;
+$('uBudget').onchange = e => { U.budget = Math.max(0, Number(e.target.value) || 0); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('uFree').onchange = e => { U.free = e.target.checked; localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('uReset').onclick = () => { if (!confirm('確定把今天和本月的用量紀錄歸零？（不影響實際帳單）')) return; U.d = UZ(); U.m = UZ(); US = UZ(); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('usageChip').onclick = () => { $('advanced').open = true; dlg.showModal(); $('usageBox').scrollIntoView({ block: 'center' }); };
+setTimeout(renderUsage, 0);
 
 // ---------------- 線上即時口譯（像 Gemini Live）：邊說邊出原文與翻譯 ----------------
 // Gemini 3.5 Live Translate：Google 專門做即時口譯的模型，聲音直接進模型，原文與譯文都是串流回來（有免費額度）
