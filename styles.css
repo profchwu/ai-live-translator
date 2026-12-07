@@ -165,3 +165,42 @@ body.layout-s #btnStart, body.layout-s .topbar label.inline, body.layout-s .topb
 .lvlwrap{display:flex;gap:10px;align-items:center;width:100%;max-width:420px}
 .lvlbar{flex-grow:1;height:10px;background:#ECEAE2;border-radius:999px;overflow:hidden}
 .lvlbar i{display:block;height:100%;width:0;background:#1A7F37;transition:width .1s}
+
+/* 簡報翻譯介面（預設）：左邊 PDF／PPT，右邊即時翻譯 */
+.tv{background:#F3F2EC}.tv .sl{left:6px;top:8px;bottom:18px;width:58%;background:#fff;border:1px solid #ddd}.tv .lv{right:6px;top:8px;width:34%;height:34px;background:#1F2328;border-radius:4px}
+.vbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.vbar button{display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;font-size:15px;font-weight:600;min-width:110px}
+.vbar button small{font-size:10px;font-weight:400;opacity:.7}
+.vbar button.sm{min-width:0;font-size:13px}
+.vopen{display:inline-flex;align-items:center;border-radius:8px;padding:8px 14px;border:1px solid #D6D3C8;background:#fff;cursor:pointer;min-height:44px;font-weight:600}
+.vpage{font-size:16px;font-weight:700;min-width:70px;text-align:center;font-variant-numeric:tabular-nums}
+.vstage{position:relative;flex:1 1 0;min-height:320px;background:#2F3A45;border-radius:12px;overflow:auto;outline:none;display:flex}
+.vinner{position:relative;margin:auto}
+.vzoom{display:inline-flex;gap:4px;align-items:center}
+#vHint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.vstage.drag{box-shadow:inset 0 0 0 4px var(--accent)}
+.vstage canvas{display:block;box-shadow:0 2px 12px rgba(0,0,0,.35);background:#fff}
+.vslide{position:absolute;left:0;top:0;background:#fff;transform-origin:0 0;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,.35);color:#222}
+.vslide .sh{position:absolute;overflow:hidden;white-space:pre-wrap;word-wrap:break-word;line-height:1.2;display:flex;flex-direction:column}
+.vslide .sh p{margin:0 0 .25em}
+.vslide img{position:absolute;object-fit:fill}
+.vfssub{display:none}
+.vstage:fullscreen{border-radius:0;background:#000}
+.vstage:fullscreen .vfssub{display:block;position:fixed;left:50%;transform:translateX(-50%);bottom:24px;width:90%;background:rgba(0,0,0,.78);border-radius:12px;padding:10px 20px;text-align:center}
+.vstage:fullscreen .vfssub .s{color:#cfd3d8;font-size:18px}
+.vstage:fullscreen .vfssub .d{color:#fff;font-weight:700;font-size:34px;line-height:1.35}
+.vstage:fullscreen .vfssub:has(.d:empty){display:none}
+.livecard{display:none}
+.vsub{background:#1F2328;border-radius:10px;padding:14px 16px;min-height:150px;display:flex;flex-direction:column;justify-content:flex-end}
+.vsub .p{color:#fff;opacity:.55;font-weight:600;font-size:18px;line-height:1.4;margin-bottom:8px}
+.vsub .p:empty{display:none}
+.vsub .s{color:#cfd3d8;font-size:14px}
+.vsub .d{color:#fff;font-weight:700;font-size:26px;line-height:1.4}
+body.layout-v .livecard{display:block}
+body.layout-v .left>.tabs, body.layout-v .left>.subcfg{display:none}
+body.layout-v .right .card:last-child{display:none}
+body.layout-v .transcript{min-height:120px}
+body.layout-v{height:100vh;overflow:hidden}
+body.layout-v .layout{min-height:0;flex-wrap:nowrap;flex:1 1 0}
+body.layout-v .left, body.layout-v #tab-view{min-height:0}
+body.layout-v .right{overflow-y:auto}

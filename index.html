@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss://generativelanguage.googleapis.com wss://api.openai.com blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=10">
+<link rel="stylesheet" href="styles.css?v=11">
 </head>
 <body>
 <header class="topbar">
@@ -71,8 +71,31 @@
       </div>
     </div>
     <div class="tabs" role="tablist">
+      <button role="tab" data-tab="view">簡報（PDF／PPT）</button>
       <button role="tab" data-tab="screen" class="active">螢幕擷取（Meet／Word／PPT）</button>
       <button role="tab" data-tab="doc">上傳 PPT／PDF</button>
+    </div>
+
+    <div id="tab-view" class="tabpane">
+      <div class="vbar">
+        <label class="ghost vopen">📂 開啟 PDF／PPT<input type="file" id="vFile" accept=".pdf,.pptx" hidden></label>
+        <button id="vPrev" class="ghost" title="上一頁（Page Up）" disabled>▲ 上一頁<small>Page Up</small></button>
+        <span id="vPage" class="vpage">— / —</span>
+        <button id="vNext" class="primary" title="下一頁（Page Down）" disabled>下一頁 ▼<small>Page Down</small></button>
+        <span class="vzoom">
+          <button id="vZoomOut" class="ghost sm" title="縮小（Ctrl + 滑鼠滾輪）">－</button>
+          <button id="vZoomFit" class="ghost sm" title="符合視窗大小">符合視窗 <span id="vZoomVal">100%</span></button>
+          <button id="vZoomIn" class="ghost sm" title="放大（Ctrl + 滑鼠滾輪）">＋</button>
+        </span>
+        <div class="grow"></div>
+        <span id="vName" class="muted small"></span>
+        <button id="vFull" class="ghost sm" title="全螢幕播放（再按 Esc 離開）">⛶ 全螢幕</button>
+      </div>
+      <div id="vStage" class="vstage" tabindex="0" aria-label="簡報畫面">
+        <div id="vHint" class="hint">按「📂 開啟 PDF／PPT」或把檔案拖到這裡。<br>用上方按鈕、鍵盤 Page Up／Page Down（或簡報筆）翻頁，右邊同步顯示即時翻譯。</div>
+        <div id="vInner" class="vinner"><canvas id="vCanvas" class="hidden"></canvas><div id="vSlide" class="vslide hidden"></div></div>
+        <div id="vFsSub" class="vfssub"><div class="s"></div><div class="d"></div></div>
+      </div>
     </div>
 
     <div id="tab-screen" class="tabpane active">
@@ -112,6 +135,10 @@
 
   <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="拖曳調整左右大小" tabindex="0"></div>
   <aside class="right">
+    <section class="card livecard">
+      <div class="cardhead"><h2>即時翻譯</h2><div class="grow"></div><span id="vLang" class="muted small"></span></div>
+      <div id="vSub" class="vsub" aria-live="polite"><div class="p"></div><div class="s"></div><div class="d">按右上角「● 開始」後，翻譯會顯示在這裡</div></div>
+    </section>
     <section class="card grow-card">
       <div class="cardhead">
         <h2>即時逐字稿</h2>
@@ -242,11 +269,16 @@
 <dialog id="dlgLayout">
   <form method="dialog">
     <h2>選擇介面</h2>
-    <p class="muted small">三種介面功能都一樣，只是畫面排法不同，隨時可以切換。</p>
+    <p class="muted small">各種介面功能都一樣，只是畫面排法不同，隨時可以切換。</p>
     <div class="layouts">
+      <button type="button" data-layout="v" class="lay">
+        <div class="thumb tv"><i class="sl"></i><i class="lv"></i><b></b></div>
+        <strong>簡報翻譯（預設）</strong>
+        <span>左邊看 PDF／PPT（Page Up／Page Down 翻頁），右邊即時翻譯與逐字稿。</span>
+      </button>
       <button type="button" data-layout="s" class="lay">
         <div class="thumb ts"><i class="l1"></i><i class="bt"></i><b></b></div>
-        <strong>簡易（預設）</strong>
+        <strong>簡易</strong>
         <span>只選語言、按開始，字幕浮在畫面上。最適合演講與上課。</span>
       </button>
       <button type="button" data-layout="c" class="lay">
@@ -278,6 +310,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>

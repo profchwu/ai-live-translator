@@ -45,7 +45,7 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 's', leftW: 60, audioSrc: 'mic', asrMode: 'auto', v: 8,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 9,
   liveMode: 'gemini', geminiKey: '', geminiModel: '',
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 12, silenceMs: 600, vocab: '',
@@ -56,7 +56,8 @@ if ((S.v || 1) < 4) { if ((S.v || 1) < 3) { S.audioSrc = 'mic'; S.asrMode = 'aut
 if ((S.v || 1) < 6) { S.maxSeg = 6; S.silenceMs = 500; }
 if ((S.v || 1) < 7) { S.maxSeg = 12; S.silenceMs = 600; }
 if ((S.v || 1) < 8) { S.localAsr = 'onnx-community/whisper-small'; S.localMt = 'Xenova/nllb-200-distilled-600M'; }
-if ((S.v || 1) < 8) { S.v = 8; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 9) { S.layout = 'v'; }
+if ((S.v || 1) < 9) { S.v = 9; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -70,8 +71,10 @@ function fillSelect(sel, items, value) {
 // ---------------- 介面初始化 ----------------
 fillSelect($('srcLang'), LANGS.map(l => ({ value: l.id, label: l.name })), S.srcLang);
 fillSelect($('dstLang'), LANGS.filter(l => l.id !== 'auto').map(l => ({ value: l.id, label: l.name })), S.dstLang);
-$('srcLang').onchange = e => { S.srcLang = e.target.value; save(); };
-$('dstLang').onchange = e => { S.dstLang = e.target.value; save(); };
+const vLangText = () => { const el = $('vLang'); if (el) el.textContent = `${L(S.srcLang).name} → ${L(S.dstLang).name}`; };
+$('srcLang').onchange = e => { S.srcLang = e.target.value; save(); vLangText(); };
+$('dstLang').onchange = e => { S.dstLang = e.target.value; save(); vLangText(); };
+vLangText();
 $('audioSrc').value = S.audioSrc; $('audioSrc').onchange = e => { S.audioSrc = e.target.value; save(); };
 
 function setEngine(eng) {
@@ -571,7 +574,7 @@ async function startMeter() {
 }
 function stopMeter() { clearInterval(meterTimer); meterTimer = null; if (meterCtx) { meterCtx.close(); meterCtx = null; } for (const el of [$('lvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = '0'; }
 function liveNote(msg) {
-  for (const ps of [$('sSub'), $('pageSub')]) { if (ps) { ps.querySelector('.s').textContent = msg; } }
+  for (const ps of [$('sSub'), $('pageSub'), $('vSub')]) { if (ps) { ps.querySelector('.s').textContent = msg; } }
   if (pipWin) { const s = pipWin.document.getElementById('s'); if (s) s.textContent = msg; }
 }
 let wsSeg = 1;
@@ -663,7 +666,8 @@ $('btnStart').onclick = async () => {
   if (running) return stop();
   if (starting) return;
   warmChromeTranslator(); // 在使用者按下按鈕的當下觸發 Chrome 內建翻譯模型下載（需要使用者操作）
-  if (S.autoFloat !== false && !desktop && !pipWin && 'documentPictureInPicture' in window) openPip().catch(() => {});
+  // 簡報翻譯介面已經在右邊顯示翻譯，不自動跳浮動視窗（需要時按「開啟浮動字幕」）
+  if (S.autoFloat !== false && S.layout !== 'v' && !desktop && !pipWin && 'documentPictureInPicture' in window) openPip().catch(() => {});
   starting = true; $('btnStart').textContent = '準備中…'; $('btnStart').disabled = true;
   try { await start(); }
   catch (e) { status('無法開始：' + e.message, true); stop(); }
@@ -1067,8 +1071,8 @@ function subRows() {
 function renderSubs() {
   const rows = subRows();
   const last = rows[rows.length - 1] || { src: '', dst: '' }, prev = rows.length > 1 ? rows[0] : null;
-  for (const ps of [$('pageSub'), $('previewSubA'), $('sSub')]) {
-    ps.style.display = ps.id === 'sSub' ? '' : 'block';
+  for (const ps of [$('pageSub'), $('previewSubA'), $('sSub'), $('vSub'), $('vFsSub')]) {
+    ps.style.display = /^(sSub|vSub|vFsSub)$/.test(ps.id) ? '' : 'block';
     let pv = ps.querySelector('.p');
     if (!pv) { pv = document.createElement('div'); pv.className = 'p'; ps.insertBefore(pv, ps.firstChild); }
     pv.textContent = prev ? prev.dst : '';
@@ -1105,7 +1109,7 @@ async function openPip() {
 }
 
 // ---------------- 三種介面切換（A 控制中心 / B 極簡工具列 / C 工作台） ----------------
-const LAYOUT_NAME = { s: '簡易', a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
+const LAYOUT_NAME = { v: '簡報翻譯', s: '簡易', a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
 let prevLayout = 'c';
 function setLayout(k) {
   const wasMini = document.body.classList.contains('mini');
@@ -1113,6 +1117,9 @@ function setLayout(k) {
   S.layout = k; save();
   document.body.classList.toggle('layout-a', k === 'a');
   document.body.classList.toggle('layout-s', k === 's');
+  document.body.classList.toggle('layout-v', k === 'v');
+  if (k === 'v') document.querySelector('.tabs button[data-tab="view"]').click();
+  else if ($('tab-view').classList.contains('active')) document.querySelector('.tabs button[data-tab="screen"]').click();
   document.body.classList.toggle('mini', k === 'b');
   $('btnLayout').textContent = '介面：' + LAYOUT_NAME[k];
   $('btnExpand').classList.toggle('hidden', k !== 'b');
@@ -1140,14 +1147,14 @@ dlg.addEventListener('close', refreshA);
 // 簡易模式的控制項（和上方的語言選單同步）
 fillSelect($('sSrc'), LANGS.map(l => ({ value: l.id, label: l.name })), S.srcLang);
 fillSelect($('sDst'), LANGS.filter(l => l.id !== 'auto').map(l => ({ value: l.id, label: l.name })), S.dstLang);
-$('sSrc').onchange = e => { S.srcLang = $('srcLang').value = e.target.value; save(); };
-$('sDst').onchange = e => { S.dstLang = $('dstLang').value = e.target.value; save(); };
+$('sSrc').onchange = e => { S.srcLang = $('srcLang').value = e.target.value; save(); vLangText(); };
+$('sDst').onchange = e => { S.dstLang = $('dstLang').value = e.target.value; save(); vLangText(); };
 $('srcLang').addEventListener('change', e => { $('sSrc').value = e.target.value; });
 $('dstLang').addEventListener('change', e => { $('sDst').value = e.target.value; });
 $('sStart').onclick = () => $('btnStart').click();
 new MutationObserver(() => { $('sStart').textContent = $('btnStart').textContent.replace('開始', '開始翻譯'); $('sStart').classList.toggle('rec', $('btnStart').classList.contains('rec')); $('sStart').disabled = $('btnStart').disabled; })
   .observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
-$('sAdvanced').onclick = () => setLayout('c');
+$('sAdvanced').onclick = () => setLayout('v');
 
 // ---------------- 左右大小拖曳 ----------------
 const layoutEl = document.querySelector('.layout'), splitter = $('splitter');
@@ -1191,6 +1198,172 @@ $('btnOcr').onclick = async () => {
     }
   } catch (e) { out.textContent = '失敗：' + e.message; }
 };
+
+// ---------------- 簡報檢視：左邊看 PDF／PPT（Page Up／Page Down 翻頁），右邊即時翻譯 ----------------
+const V = { kind: '', pdf: null, slides: [], page: 1, n: 0, zoom: 1, w: 0, h: 0, token: 0 };
+const EMU_W = 960; // PPT 投影片以 960px 寬排版，再縮放到視窗大小
+async function vOpen(f) {
+  if (!f) return;
+  $('vName').textContent = f.name; $('vHint').classList.remove('hidden'); $('vHint').textContent = '開啟中…';
+  try {
+    const buf = await f.arrayBuffer();
+    if (/\.pdf$/i.test(f.name)) {
+      const pdfjs = await import(CDN.pdfjs); pdfjs.GlobalWorkerOptions.workerSrc = CDN.pdfWorker;
+      V.pdf = await pdfjs.getDocument({ data: buf }).promise; V.kind = 'pdf'; V.n = V.pdf.numPages;
+    } else if (/\.pptx$/i.test(f.name)) {
+      V.slides.forEach(sl => sl.urls.forEach(u => URL.revokeObjectURL(u)));
+      V.slides = await parsePptx(buf); V.kind = 'pptx'; V.n = V.slides.length; V.pdf = null;
+    } else throw new Error('只支援 .pdf 和 .pptx（舊版 .ppt 請先在 PowerPoint 另存為 .pptx 或 PDF）');
+    if (!V.n) throw new Error('檔案裡沒有頁面');
+    V.page = 1; V.zoom = 1; $('vHint').classList.add('hidden');
+    await vRender(); $('vStage').focus();
+  } catch (e) { $('vHint').textContent = '開啟失敗：' + e.message; V.kind = ''; V.n = 0; vButtons(); }
+}
+function vButtons() {
+  $('vPage').textContent = V.n ? `${V.page} / ${V.n}` : '— / —';
+  $('vPrev').disabled = !V.n || V.page <= 1; $('vNext').disabled = !V.n || V.page >= V.n;
+  $('vZoomVal').textContent = Math.round(V.zoom * 100) + '%';
+}
+// 「100%」＝整頁剛好塞進視窗（不裁切）；放大縮小以這個為基準，放大後可以捲動
+function vFit(pw, ph) {
+  const st = $('vStage'); const W = st.clientWidth - 16, H = st.clientHeight - 16;
+  return Math.max(0.05, Math.min(W / pw, H / ph)) * V.zoom;
+}
+async function vRender() {
+  vButtons(); if (!V.n) return;
+  const my = ++V.token;
+  if (V.kind === 'pdf') {
+    const pg = await V.pdf.getPage(V.page); if (my !== V.token) return;
+    const vp1 = pg.getViewport({ scale: 1 });
+    const sc = vFit(vp1.width, vp1.height), dpr = window.devicePixelRatio || 1;
+    const vp = pg.getViewport({ scale: sc * dpr });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    c.style.width = Math.round(vp1.width * sc) + 'px'; c.style.height = Math.round(vp1.height * sc) + 'px';
+    await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; if (my !== V.token) return;
+    c.id = 'vCanvas'; $('vCanvas').replaceWith(c); $('vSlide').classList.add('hidden');
+    $('vInner').style.width = c.style.width; $('vInner').style.height = c.style.height;
+  } else {
+    const sl = V.slides[V.page - 1], box = $('vSlide');
+    const sc = vFit(EMU_W, V.slideH);
+    box.replaceChildren(sl.node.cloneNode(true)); box.style.width = EMU_W + 'px'; box.style.height = V.slideH + 'px';
+    box.style.background = sl.bg || '#fff'; box.style.transform = `scale(${sc})`; box.classList.remove('hidden'); $('vCanvas').classList.add('hidden');
+    $('vInner').style.width = Math.round(EMU_W * sc) + 'px'; $('vInner').style.height = Math.round(V.slideH * sc) + 'px';
+  }
+}
+const vGo = (d) => { if (!V.n) return; const p = Math.min(V.n, Math.max(1, V.page + d)); if (p !== V.page) { V.page = p; vRender(); $('vStage').scrollTop = 0; } };
+const vZoom = (z) => { V.zoom = Math.min(5, Math.max(0.25, z)); vRender(); };
+$('vFile').onchange = e => vOpen(e.target.files[0]);
+$('vPrev').onclick = () => vGo(-1); $('vNext').onclick = () => vGo(1);
+$('vZoomIn').onclick = () => vZoom(V.zoom * 1.25); $('vZoomOut').onclick = () => vZoom(V.zoom / 1.25); $('vZoomFit').onclick = () => vZoom(1);
+$('vFull').onclick = () => { const st = $('vStage'); if (document.fullscreenElement) document.exitFullscreen(); else st.requestFullscreen().then(() => setTimeout(vRender, 100)).catch(() => {}); };
+document.addEventListener('fullscreenchange', () => setTimeout(vRender, 100));
+$('vStage').addEventListener('wheel', e => { if (e.ctrlKey && V.n) { e.preventDefault(); vZoom(V.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
+['dragenter', 'dragover'].forEach(t => $('vStage').addEventListener(t, e => { e.preventDefault(); $('vStage').classList.add('drag'); }));
+['dragleave', 'drop'].forEach(t => $('vStage').addEventListener(t, e => { e.preventDefault(); $('vStage').classList.remove('drag'); }));
+$('vStage').addEventListener('drop', e => vOpen(e.dataTransfer.files[0]));
+// 鍵盤與簡報筆：Page Up／Page Down、方向鍵、空白鍵
+document.addEventListener('keydown', e => {
+  if (!V.n || !$('tab-view').classList.contains('active') || document.querySelector('dialog[open]')) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.target.isContentEditable || e.target.id === 'splitter') return;
+  const k = e.key;
+  if (k === 'PageDown' || k === 'ArrowRight' || k === 'ArrowDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); vGo(1); }
+  else if (k === 'PageUp' || k === 'ArrowLeft' || k === 'ArrowUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); vGo(-1); }
+  else if (k === 'Home') { e.preventDefault(); vGo(-V.n); } else if (k === 'End') { e.preventDefault(); vGo(V.n); }
+});
+let vResizeT = null;
+new ResizeObserver(() => { clearTimeout(vResizeT); vResizeT = setTimeout(() => { if (V.n) vRender(); }, 120); }).observe($('vStage'));
+
+// PPTX 解析：依投影片順序，畫出文字方塊、圖片（位置大小跟原檔一樣；特殊效果、動畫、圖表只顯示近似）
+async function parsePptx(buf) {
+  const JSZip = (await import(CDN.jszip)).default; const zip = await JSZip.loadAsync(buf);
+  const xml = async (n) => { const f = zip.file(n); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+  const kids = (el, name) => el ? [...el.children].filter(c => c.localName === name) : [];
+  const kid = (el, name) => kids(el, name)[0] || null;
+  const desc = (el, name) => el ? el.getElementsByTagNameNS('*', name)[0] || null : null;
+  const relsOf = async (path) => {
+    const d = path.substring(0, path.lastIndexOf('/')), b = path.substring(path.lastIndexOf('/') + 1);
+    const r = await xml(`${d}/_rels/${b}.rels`); const m = {};
+    if (r) for (const x of r.getElementsByTagNameNS('*', 'Relationship')) {
+      let t = x.getAttribute('Target'); if (x.getAttribute('TargetMode') === 'External') continue;
+      if (t.startsWith('/')) t = t.slice(1); else { const parts = (d + '/' + t).split('/'); const out = []; for (const p of parts) { if (p === '..') out.pop(); else if (p !== '.') out.push(p); } t = out.join('/'); }
+      m[x.getAttribute('Id')] = { target: t, type: x.getAttribute('Type') || '' };
+    }
+    return m;
+  };
+  const pres = await xml('ppt/presentation.xml'); const presRels = await relsOf('ppt/presentation.xml');
+  const sz = desc(pres, 'sldSz'); const cx = +sz?.getAttribute('cx') || 12192000, cy = +sz?.getAttribute('cy') || 6858000;
+  V.slideH = Math.round(EMU_W * cy / cx);
+  const k = EMU_W / cx; // EMU → px
+  const ptPx = 12700 * k; // 1 pt → px
+  const order = [...pres.getElementsByTagNameNS('*', 'sldId')].map(s => presRels[s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || s.getAttribute('r:id')]?.target).filter(Boolean);
+  const color = (el) => { const c = desc(el, 'srgbClr'); return c ? '#' + c.getAttribute('val') : null; };
+  const xfrmOf = (el) => { const x = desc(kid(el, 'spPr') || kid(el, 'grpSpPr') || el, 'xfrm'); const off = kid(x, 'off'), ext = kid(x, 'ext'); return off && ext ? { x: +off.getAttribute('x'), y: +off.getAttribute('y'), w: +ext.getAttribute('cx'), h: +ext.getAttribute('cy') } : null; };
+  const phKey = (el) => { const ph = desc(kid(el, 'nvSpPr') || el, 'ph'); return ph ? { type: ph.getAttribute('type') || 'body', idx: ph.getAttribute('idx') } : null; };
+  const placeholders = (doc) => { const m = []; if (doc) for (const sp of doc.getElementsByTagNameNS('*', 'sp')) { const p = phKey(sp); const x = xfrmOf(sp); if (p && x) m.push({ ...p, x }); } return m; };
+  const findPh = (lists, p) => { for (const l of lists) { const hit = l.find(q => p.idx && q.idx === p.idx) || l.find(q => q.type === p.type) || (/^(title|ctrTitle)$/.test(p.type) && l.find(q => /title/i.test(q.type))); if (hit) return hit.x; } return null; };
+  const slides = [];
+  for (const path of order) {
+    const doc = await xml(path); if (!doc) continue;
+    const rels = await relsOf(path);
+    const layoutPath = Object.values(rels).find(r => /slideLayout/.test(r.type))?.target;
+    const layout = layoutPath ? await xml(layoutPath) : null;
+    const masterPath = layoutPath ? Object.values(await relsOf(layoutPath)).find(r => /slideMaster/.test(r.type))?.target : null;
+    const master = masterPath ? await xml(masterPath) : null;
+    const phLists = [placeholders(layout), placeholders(master)];
+    const node = document.createElement('div'); const urls = [];
+    let bg = color(desc(desc(doc, 'cSld'), 'bg'));
+    const tree = desc(doc, 'spTree');
+    const walk = async (parent) => {
+      for (const el of parent.children) {
+        const n = el.localName;
+        if (n === 'grpSp') { await walk(el); continue; }
+        if (n !== 'sp' && n !== 'pic') continue;
+        const p = phKey(el);
+        const x = xfrmOf(el) || (p ? findPh(phLists, p) : null); if (!x) continue;
+        const pos = `left:${x.x * k}px;top:${x.y * k}px;width:${x.w * k}px;height:${x.h * k}px`;
+        if (n === 'pic') {
+          const id = desc(el, 'blip')?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed');
+          const t = id && rels[id]?.target; if (!t || !/\.(png|jpe?g|gif|bmp|webp|svg)$/i.test(t) || !zip.file(t)) continue;
+          const mime = /\.svg$/i.test(t) ? 'image/svg+xml' : 'image/' + t.split('.').pop().toLowerCase().replace('jpg', 'jpeg');
+          const u = URL.createObjectURL(new Blob([await zip.file(t).async('arraybuffer')], { type: mime })); urls.push(u);
+          const img = document.createElement('img'); img.src = u; img.alt = ''; img.style.cssText = pos; node.appendChild(img); continue;
+        }
+        const body = kid(el, 'txBody'); const fill = kid(el, 'spPr') && kid(kid(el, 'spPr'), 'solidFill');
+        const box = document.createElement('div'); box.className = 'sh'; box.style.cssText = pos + (fill ? `;background:${color(fill)}` : '');
+        const isTitle = p && /title/i.test(p.type);
+        const anchor = desc(body, 'bodyPr')?.getAttribute('anchor'); box.style.justifyContent = anchor === 'ctr' ? 'center' : anchor === 'b' ? 'flex-end' : (isTitle ? 'center' : 'flex-start');
+        let any = false;
+        for (const para of kids(body, 'p')) {
+          const pp = kid(para, 'pPr'); const pe = document.createElement('p');
+          const algn = pp?.getAttribute('algn'); if (algn) pe.style.textAlign = { ctr: 'center', r: 'right', just: 'justify' }[algn] || 'left';
+          else if (p && /ctrTitle|subTitle/.test(p.type)) pe.style.textAlign = 'center';
+          const lvl = +(pp?.getAttribute('lvl') || 0);
+          const bullet = p && p.type === 'body' && !desc(pp, 'buNone');
+          let first = true;
+          for (const r of para.children) {
+            if (r.localName === 'br') { pe.appendChild(document.createElement('br')); continue; }
+            if (r.localName !== 'r' && r.localName !== 'fld') continue;
+            const t = kid(r, 't')?.textContent || ''; if (!t) continue;
+            const rp = kid(r, 'rPr'); const span = document.createElement('span'); span.textContent = (first && bullet ? '• ' : '') + t; first = false;
+            const szv = +(rp?.getAttribute('sz') || 0) / 100 || (isTitle ? (p.type === 'ctrTitle' ? 44 : 36) : p ? (lvl ? 20 : 24) : 18);
+            span.style.fontSize = (szv * ptPx).toFixed(1) + 'px';
+            if (rp?.getAttribute('b') === '1' || isTitle) span.style.fontWeight = '700';
+            if (rp?.getAttribute('i') === '1') span.style.fontStyle = 'italic';
+            const c = color(kid(rp, 'solidFill')); if (c) span.style.color = c;
+            pe.appendChild(span); any = true;
+          }
+          if (lvl) pe.style.paddingLeft = (lvl * 28) + 'px';
+          if (!pe.childNodes.length) pe.innerHTML = '&nbsp;';
+          box.appendChild(pe);
+        }
+        if (any || fill) node.appendChild(box);
+      }
+    };
+    if (tree) await walk(tree);
+    slides.push({ node, urls, bg });
+  }
+  return slides;
+}
 
 // ---------------- PPT / PDF 文件翻譯 ----------------
 let docPages = [], docResult = [];
