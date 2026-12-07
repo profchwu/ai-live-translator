@@ -75,12 +75,14 @@ const vLangText = () => { const el = $('vLang'); if (el) el.textContent = `${L(S
 $('srcLang').onchange = e => { S.srcLang = e.target.value; save(); vLangText(); };
 $('dstLang').onchange = e => { S.dstLang = e.target.value; save(); vLangText(); };
 vLangText();
+setTimeout(() => { if (S.srcLang === 'zh-TW' || S.dstLang === 'zh-TW' || S.srcLang === 'auto') loadOpenCC(); }, 0);
+for (const id of ['srcLang', 'dstLang']) $(id).addEventListener('change', () => { if (S.srcLang === 'zh-TW' || S.dstLang === 'zh-TW' || S.srcLang === 'auto') loadOpenCC(); });
 // ⇄ 原始語言與翻譯語言對調（原始是「自動偵測」時，翻譯語言改成英文）
 async function swapLangs() {
   const src = S.srcLang, dst = S.dstLang;
   S.srcLang = dst; S.dstLang = src === 'auto' ? (dst === 'en' ? 'zh-TW' : 'en') : src; save();
   for (const [a, b] of [['srcLang', 'sSrc'], ['dstLang', 'sDst']]) { const v = a === 'srcLang' ? S.srcLang : S.dstLang; $(a).value = v; if ($(b)) $(b).value = v; }
-  vLangText(); live = null;
+  vLangText(); live = null; loadOpenCC();
   status(`已對調：${L(S.srcLang).name} → ${L(S.dstLang).name}` + (running ? '，重新開始收音…' : ''));
   if (running) { stop(); await new Promise(r => setTimeout(r, 300)); $('btnStart').click(); }
 }
@@ -254,12 +256,12 @@ async function transcribeOnline(samples, srcId) {
 
 async function translateOnline(text, srcId, dstId) {
   const ctx = entries.slice(-3, -1).map(e => e.src).join('\n');
-  const sys = `You are a professional real-time interpreter. Translate the user's text into ${L(dstId).name} (${dstId}). ` +
+  const sys = `You are a professional real-time interpreter. Translate the user's text into ${L(dstId).name} (${dstId}). ` + (dstId === 'zh-TW' ? 'Use Traditional Chinese characters with Taiwan wording ONLY; never output Simplified Chinese. ' : '') +
     (srcId !== 'auto' ? `The source language is ${L(srcId).name}. ` : '') +
     'Output ONLY the translation, no notes, no quotes. Keep names and technical terms accurate.' +
     (S.vocab ? ` Glossary / proper nouns: ${S.vocab}.` : '') +
     (ctx ? `\nPrevious context (do not translate):\n${ctx}` : '');
-  return chat([{ role: 'system', content: sys }, { role: 'user', content: text }], S.llmModel);
+  return twDst(await chat([{ role: 'system', content: sys }, { role: 'user', content: text }], S.llmModel));
 }
 
 // ---------------- 本機離線（Transformers.js） ----------------
@@ -454,20 +456,22 @@ async function translateLocal(text, srcId, dstId) {
   const src = srcId === 'auto' ? guessLang(text) : srcId;
   if (L(src).nllb === L(dstId).nllb) return text;
   const ct = await chromeTranslator(src, dstId);
-  if (ct) { try { return (await ct.translate(text)).trim(); } catch {} }
+  if (ct) { try { const t = (await ct.translate(text)).trim(); return dstId === 'zh-TW' ? twFix(t) : t; } catch {} }
   if (!localMt) await loadMt();
   return nllbTranslate(text, src, dstId);
 }
 // NLLB 品質修正（實測）：
 // 1. NLLB 直接翻繁體（zho_Hant）常常只翻半句；改翻簡體再用 OpenCC 轉成台灣繁體用語，完整度和用詞都好很多。
 // 2. NLLB 遇到長句常在逗號後就停止；把句子切成「句」和「子句」逐段翻，再接起來，不會漏後半句。
-let openccConv = null;
-async function toTaiwan(t) {
-  try {
-    if (!openccConv) { const oc = await import(CDN.opencc); openccConv = oc.Converter({ from: 'cn', to: 'twp' }); }
-    return openccConv(t).replace(/擴充套件/g, '擴展');
-  } catch { return t; }
-}
+let openccConv = null; // 由 loadOpenCC() 載入
+async function toTaiwan(t) { await loadOpenCC(); return twFix(t); }
+// 繁體中文保證：所有要顯示的中文（字幕、逐字稿、摘要、文件翻譯）最後都經過 OpenCC「簡體 → 台灣繁體用語」轉換，
+// 不管來源是 Whisper（常常輸出簡體）、NLLB、Chrome 翻譯、Gemini 或 OpenAI，都不會出現簡體字
+let ccLoading = null;
+function loadOpenCC() { if (!ccLoading) ccLoading = import(CDN.opencc).then(oc => { openccConv = oc.Converter({ from: 'cn', to: 'twp' }); if (typeof renderSubs === 'function') try { renderSubs(); } catch {} }).catch(() => { ccLoading = null; }); return ccLoading; }
+const twFix = (t) => (openccConv && t && /[\u3400-\u9fff]/.test(t)) ? openccConv(t).replace(/擴充套件/g, '擴展') : t;
+const twDst = (t) => S.dstLang === 'zh-TW' ? twFix(t) : t;
+const twSrc = (t) => (S.srcLang === 'zh-TW' || (S.srcLang === 'auto' && S.dstLang !== 'zh-CN')) ? twFix(t) : t;
 function splitClauses(text) {
   const out = [];
   for (const sent of text.match(/[^.!?;。！？；]+[.!?;。！？；]*\s*/g) || [text]) {
@@ -1078,8 +1082,8 @@ function removeEntry(e) { e.el.remove(); entries = entries.filter(x => x !== e);
 function renderEntry(e) {
   e.el.innerHTML = '<span class="t"></span><span class="s"></span><span class="d"></span>';
   e.el.querySelector('.t').textContent = fmtTime(e.at);
-  e.el.querySelector('.s').textContent = e.src;
-  const d = e.el.querySelector('.d'); d.textContent = e.dst; d.classList.toggle('pending', e.pending);
+  e.el.querySelector('.s').textContent = twSrc(e.src);
+  const d = e.el.querySelector('.d'); d.textContent = twDst(e.dst); d.classList.toggle('pending', e.pending);
   const box = $('transcript'); box.scrollTop = box.scrollHeight;
 }
 $('btnClear').onclick = () => { if (confirmClear()) { entries = []; $('transcript').innerHTML = ''; } };
@@ -1087,7 +1091,7 @@ function confirmClear() { return entries.length === 0 || window.confirm('確定�
 
 function transcriptText() {
   const head = `AI 即時翻譯逐字稿\n日期：${(startedAt || new Date()).toLocaleString()}\n${L(S.srcLang).name} → ${L(S.dstLang).name}\n\n`;
-  return head + entries.filter(e => e.src).map(e => `[${fmtTime(e.at)}]\n${e.src}\n${e.dst}\n`).join('\n');
+  return head + entries.filter(e => e.src).map(e => `[${fmtTime(e.at)}]\n${twSrc(e.src)}\n${twDst(e.dst)}\n`).join('\n');
 }
 async function saveText(name, text) {
   if (desktop) { const p = await desktop.saveText(name, text); if (p) status('已儲存：' + p); return; }
@@ -1106,7 +1110,7 @@ async function summarize() {
   if (!useLlm) { await summarizeBuiltIn(body); return; }
   $('summary').textContent = 'AI 整理中…';
   const sys = `你是專業的會議記錄整理助理。請用${L(S.dstLang).name}整理以下逐字稿，格式：\n【主題】一句話\n【重點摘要】條列\n【決議事項】條列（沒有就寫「無」）\n【待辦事項】條列，含負責人與期限（逐字稿沒提到就寫「未提及」）\n【關鍵詞】\n不要編造逐字稿沒有的內容。`;
-  try { $('summary').textContent = await chat([{ role: 'system', content: sys }, { role: 'user', content: body.slice(-60000) }], S.llmModel); $('summary').classList.remove('muted'); }
+  try { $('summary').textContent = twDst(await chat([{ role: 'system', content: sys + (S.dstLang === 'zh-TW' ? '\n一律使用繁體中文（台灣用語），不可出現簡體字。' : '') }, { role: 'user', content: body.slice(-60000) }], S.llmModel)); $('summary').classList.remove('muted'); }
   catch (e) { $('summary').textContent = '摘要失敗：' + e.message; }
 }
 // 免 Key 摘要：Chrome 內建 AI（Summarizer API，Gemini Nano 在本機執行）
@@ -1119,7 +1123,7 @@ async function summarizeBuiltIn(body) {
       monitor(m) { m.addEventListener('downloadprogress', e => { out.textContent = `下載 Chrome 內建 AI 模型 ${Math.round(e.loaded * 100)}%…`; }); } });
     const textForSum = entries.filter(e => e.src).map(e => e.src).join('\n').slice(-12000);
     const en = await sm.summarize(textForSum, { context: 'Meeting or lecture transcript.' });
-    out.textContent = '【重點摘要】（Chrome 內建 AI）\n' + (S.dstLang === 'en' ? en : await translateLocal(en, 'en', S.dstLang).catch(() => en));
+    out.textContent = '【重點摘要】（Chrome 內建 AI）\n' + twDst(S.dstLang === 'en' ? en : await translateLocal(en, 'en', S.dstLang).catch(() => en));
     out.classList.remove('muted');
   } catch (e) { out.textContent = '內建 AI 摘要失敗：' + e.message + '。可以在設定裡接本機 Ollama 或輸入 API Key。'; }
 }
@@ -1154,13 +1158,13 @@ function subRows() {
   // 上一句如果還在翻譯，先顯示它的原文，不會只看到「…」
   rows.forEach((r, i) => { if (r.dst === '…' && (i < rows.length - 1 || (live && live.src))) r.dst = r.src; });
   if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', pending: true });
-  return rows.slice(-2);
+  return rows.slice(-2).map(r => ({ ...r, src: twSrc(r.src), dst: r.dst === r.src ? twSrc(r.dst) : twDst(r.dst) }));
 }
 // 直式（左／右）字幕：盡量列出之前的句子，最新的在最下面，舊的往上捲
 function subHistory(n = 60) {
   const rows = entries.filter(e => e.src).slice(-n).map(e => ({ src: e.src, dst: e.pending ? (e.liveDst || e.src) : e.dst, live: false }));
   if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', live: true });
-  return rows;
+  return rows.map(r => ({ ...r, src: twSrc(r.src), dst: r.dst === r.src ? twSrc(r.dst) : twDst(r.dst) }));
 }
 function renderPipList() {
   const d = pipWin.document, list = d.getElementById('list'); if (!list) return;
