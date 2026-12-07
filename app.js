@@ -660,7 +660,7 @@ async function startCapture() {
   }
   proc = audioCtx.createScriptProcessor(4096, 1, 1);
   dest.connect(proc); proc.connect(audioCtx.destination); // 輸出為靜音，不會回授
-  proc.onaudioprocess = (ev) => { onAudio(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate); ev.outputBuffer.getChannelData(0).fill(0); };
+  proc.onaudioprocess = (ev) => { if (!audioCtx) return; onAudio(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate); ev.outputBuffer.getChannelData(0).fill(0); };
   running = true; startedAt = new Date();
   $('btnStart').textContent = '■ 停止'; $('btnStart').classList.add('rec');
   if (!liveSession) status(`辨識中（${S.engine === 'online' ? '線上 ' + S.asrModel : '本機 ' + S.localAsr.split('/')[1]}）… ${L(S.srcLang).name} → ${L(S.dstLang).name}`);
