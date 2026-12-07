@@ -161,16 +161,16 @@
       </label>
       <label>Whisper 模型
         <select id="localAsr">
+          <option value="onnx-community/whisper-small">Whisper small（預設：速度快、準確度足夠，約 250 MB）</option>
           <option value="onnx-community/whisper-large-v3-ONNX">Whisper large-v3（最準，約 2 GB，需要支援 fp16 的顯示卡）</option>
           <option value="onnx-community/whisper-large-v3-turbo">Whisper large-v3-turbo（幾乎一樣準、快很多，約 1.5 GB）</option>
-          <option value="onnx-community/whisper-small">Whisper small（準確與速度平衡）</option>
           <option value="onnx-community/whisper-base">Whisper base（較快）</option>
           <option value="onnx-community/whisper-tiny">Whisper tiny（最快，準度低）</option>
         </select>
       </label>
       <label>翻譯模型
         <select id="localMt">
-          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（200 種語言，授權限非商業用途）</option>
+          <option value="Xenova/nllb-200-distilled-600M">NLLB-200（預設，200 種語言，翻譯品質較好；授權限非商業用途）</option>
           <option value="Xenova/m2m100_418M">M2M100（100 種語言，MIT 授權，可商用）</option>
         </select>
       </label>
@@ -278,6 +278,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>
