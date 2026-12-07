@@ -9,6 +9,11 @@ let overlayCfg = { position: 'bottom', fontSize: 32, visible: true, widthRatio: 
 
 function overlayBounds() {
   const wa = screen.getPrimaryDisplay().workArea;
+  // 直式（左／右）：約佔螢幕寬度 25%，整個高度
+  if (overlayCfg.position === 'left' || overlayCfg.position === 'right') {
+    const w = Math.round(wa.width * 0.25);
+    return { x: overlayCfg.position === 'left' ? wa.x + 8 : wa.x + wa.width - w - 8, y: wa.y + 8, width: w, height: wa.height - 16 };
+  }
   const width = Math.round(wa.width * overlayCfg.widthRatio);
   const height = Math.round(overlayCfg.fontSize * 3.6 + 40);
   const x = wa.x + Math.round((wa.width - width) / 2);

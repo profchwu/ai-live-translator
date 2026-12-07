@@ -1135,7 +1135,14 @@ function applySubCfg() {
   if (desktop) desktop.setOverlay({ position: S.subPos, fontSize: S.subSize, showSource: S.subShowSrc, visible: true });
   if (pipWin) stylePip();
 }
-$('subPos').onchange = e => { S.subPos = e.target.value; applySubCfg(); };
+const subVertical = () => S.subPos === 'left' || S.subPos === 'right';
+const pipSize = () => subVertical() ? { width: Math.round(screen.availWidth * 0.25), height: Math.round(screen.availHeight * 0.9) } : { width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 5.2 + 40) };
+$('subPos').onchange = async e => {
+  const wasV = subVertical(); S.subPos = e.target.value; applySubCfg();
+  // 橫式 ↔ 直式：浮動視窗重新開一次（換成新的大小）
+  if (pipWin && wasV !== subVertical()) { try { pipWin.close(); } catch {} pipWin = null; await openPip().catch(() => {}); }
+  else if (pipWin) renderSubs();
+};
 $('subSize').oninput = e => { S.subSize = Number(e.target.value); applySubCfg(); };
 $('subShowSrc').onchange = e => { S.subShowSrc = e.target.checked; applySubCfg(); };
 applySubCfg();
@@ -1149,6 +1156,23 @@ function subRows() {
   if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', pending: true });
   return rows.slice(-2);
 }
+// 直式（左／右）字幕：盡量列出之前的句子，最新的在最下面，舊的往上捲
+function subHistory(n = 60) {
+  const rows = entries.filter(e => e.src).slice(-n).map(e => ({ src: e.src, dst: e.pending ? (e.liveDst || e.src) : e.dst, live: false }));
+  if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', live: true });
+  return rows;
+}
+function renderPipList() {
+  const d = pipWin.document, list = d.getElementById('list'); if (!list) return;
+  const rows = subHistory();
+  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.replaceChildren(...rows.map((r, i) => {
+    const it = d.createElement('div'); it.className = 'it' + (r.live ? ' live' : '') + (i < rows.length - 2 ? ' old' : '');
+    if (S.subShowSrc) { const a = d.createElement('div'); a.className = 'src'; a.textContent = r.src; it.appendChild(a); }
+    const b = d.createElement('div'); b.className = 'dst'; b.textContent = r.dst; it.appendChild(b); return it;
+  }));
+  if (atBottom || !list.dataset.touched) list.scrollTop = list.scrollHeight;
+}
 function renderSubs() {
   const rows = subRows();
   const last = rows[rows.length - 1] || { src: '', dst: '' }, prev = rows.length > 1 ? rows[0] : null;
@@ -1159,8 +1183,9 @@ function renderSubs() {
     pv.textContent = prev ? prev.dst : '';
     ps.querySelector('.s').textContent = last.src; ps.querySelector('.d').textContent = last.dst;
   }
-  if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? last.src : '', text: last.dst, previous: prev ? prev.dst : '' });
-  if (pipWin) {
+  if (desktop) desktop.sendSubtitle({ source: S.subShowSrc ? last.src : '', text: last.dst, previous: prev ? prev.dst : '', history: subVertical() ? subHistory(40).map(r => ({ src: S.subShowSrc ? r.src : '', dst: r.dst, live: r.live })) : null });
+  if (pipWin && subVertical()) renderPipList();
+  else if (pipWin) {
     const d = pipWin.document;
     d.getElementById('p').textContent = prev ? prev.dst : '';
     d.getElementById('ps').textContent = prev && S.subShowSrc ? prev.src : '';
@@ -1170,6 +1195,8 @@ function renderSubs() {
 }
 function stylePip() {
   const d = pipWin.document;
+  const st = d.getElementById('vst'); if (st) st.textContent = `.it .dst{font-size:${Math.round(S.subSize * 0.75)}px}.it .src{font-size:${Math.max(12, Math.round(S.subSize * 0.42))}px}`;
+  if (subVertical()) return;
   d.getElementById('w').style.alignItems = S.subPos === 'top' ? 'flex-start' : 'flex-end';
   d.getElementById('d').style.fontSize = S.subSize + 'px';
   d.getElementById('p').style.fontSize = Math.round(S.subSize * 0.72) + 'px';
@@ -1181,7 +1208,16 @@ $('btnFloat').onclick = async () => {
   await openPip();
 };
 async function openPip() {
-  pipWin = await documentPictureInPicture.requestWindow({ width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 5.2 + 40) });
+  pipWin = await documentPictureInPicture.requestWindow(pipSize());
+  if (subVertical()) {
+    pipWin.document.body.innerHTML = '<style id="vst"></style><style>html,body{margin:0;height:100%;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif}#list{position:fixed;inset:0 0 4px 0;overflow-y:auto;padding:10px 14px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px}#list::before{content:"";flex:1 0 0}.it .src{color:#aeb4bb;line-height:1.35}.it .dst{color:#fff;font-weight:700;line-height:1.35}.it.old{opacity:.62}.it.live .dst{color:#FDE68A}</style><div id="list"><div class="it"><div class="dst">AI 即時翻譯字幕</div></div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div>';
+    const list = pipWin.document.getElementById('list');
+    list.addEventListener('wheel', () => { list.dataset.touched = '1'; }); // 使用者往上捲看舊句子時，不強制跳回最下面（捲回底部後恢復自動捲動）
+    stylePip(); renderPipList();
+    pipWin.addEventListener('pagehide', () => { pipWin = null; });
+    status(`直式浮動字幕已開啟：把它拖到螢幕${S.subPos === 'left' ? '左' : '右'}邊（約佔 25% 寬），會一直浮在所有程式上方，舊句子往上捲。`);
+    return;
+  }
   pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px 10px"><div id="ps" style="color:#cfd3d8;opacity:.6"></div><div id="p" style="color:#fff;opacity:.6;font-weight:600;line-height:1.3;margin-bottom:6px"></div><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div></div>';
   pipWin.document.body.style.margin = '0';
   stylePip();
