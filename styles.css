@@ -209,8 +209,6 @@ body.layout-s .tonly{display:inline-flex;white-space:nowrap}
 .vsub .s{color:#cfd3d8;font-size:14px}
 .vsub .d{color:#fff;font-weight:700;font-size:26px;line-height:1.4}
 body.layout-v .livecard{display:block}
-body.layout-v .left>.tabs, body.layout-v .left>.subcfg{display:none}
-body.layout-v .right .card:last-child{display:none}
 body.layout-v .transcript{min-height:120px}
 body.layout-v{height:100vh;overflow:hidden}
 body.layout-v .layout{min-height:0;flex-wrap:nowrap;flex:1 1 0}
@@ -223,3 +221,6 @@ body.layout-s .topbar button, body.layout-s .topbar .seg button{white-space:nowr
 .usagechip{white-space:nowrap;font-size:12px;background:var(--accent-soft);border-color:#B7DCD6}
 .usagechip.warn{background:#FDECEA;border-color:#F5B7B1;color:#B42318}
 .utable{border-collapse:collapse;width:100%;margin:4px 0 8px}.utable th,.utable td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:right;font-size:12px}.utable th:first-child,.utable td:first-child{text-align:left}
+body.layout-s .tpos{white-space:nowrap}
+.tpos select{min-width:0}
+.avideo{width:100%;max-height:180px;background:#000;border-radius:8px;margin-top:8px}

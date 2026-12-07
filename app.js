@@ -45,7 +45,7 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 10,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 11,
   liveMode: 'gemini', geminiKey: '', geminiPick: '', geminiModels: [], geminiModelsAt: 0,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 10, silenceMs: 600, vocab: '',
@@ -58,7 +58,8 @@ if ((S.v || 1) < 7) { S.maxSeg = 12; S.silenceMs = 600; }
 if ((S.v || 1) < 8) { S.localAsr = 'onnx-community/whisper-small'; S.localMt = 'Xenova/nllb-200-distilled-600M'; }
 if ((S.v || 1) < 9) { S.layout = 'v'; }
 if ((S.v || 1) < 10) { S.maxSeg = Math.min(S.maxSeg || 10, 10); }
-if ((S.v || 1) < 10) { S.v = 10; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 11) { S.layout = { b: 's', c: 'v' }[S.layout] || S.layout; }
+if ((S.v || 1) < 11) { S.v = 11; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -1165,6 +1166,9 @@ function applySubCfg() {
 }
 const subVertical = () => S.subPos === 'left' || S.subPos === 'right';
 const pipSize = () => subVertical() ? { width: Math.round(screen.availWidth * 0.25), height: Math.round(screen.availHeight * 0.9) } : { width: Math.round(screen.availWidth * 0.8), height: Math.round(S.subSize * 5.2 + 40) };
+$('tSubPos').value = S.subPos;
+$('tSubPos').onchange = e => { $('subPos').value = e.target.value; $('subPos').dispatchEvent(new Event('change')); };
+$('subPos').addEventListener('change', () => { $('tSubPos').value = S.subPos; });
 $('subPos').onchange = async e => {
   const wasV = subVertical(); S.subPos = e.target.value; applySubCfg();
   // 橫式 ↔ 直式：浮動視窗重新開一次（換成新的大小）
@@ -1253,31 +1257,33 @@ async function openPip() {
   status('浮動字幕已開啟，會一直浮在 PPT／PDF 上面；把它拖到螢幕最下方（或最上方）即可。');
 }
 
-// ---------------- 三種介面切換（A 控制中心 / B 極簡工具列 / C 工作台） ----------------
-const LAYOUT_NAME = { v: '簡報翻譯', s: '簡易', a: 'A 控制中心', b: 'B 極簡工具列', c: 'C 工作台' };
-let prevLayout = 'c';
+// ---------------- 介面切換（三種：工作台 / 簡易 / 控制中心） ----------------
+// 2026-12 整理：舊的「B 極簡工具列」併入「簡易」（桌面版的簡易模式會縮成一列浮動工具列），舊的「C 工作台」併入「工作台」
+const LAYOUT_NAME = { v: '工作台', s: '簡易', a: '控制中心' };
+const LAYOUT_ALIAS = { b: 's', c: 'v' };
+let prevLayout = 'v';
 function setLayout(k) {
+  k = LAYOUT_ALIAS[k] || (LAYOUT_NAME[k] ? k : 'v');
   const wasMini = document.body.classList.contains('mini');
-  if (S.layout !== 'b') prevLayout = S.layout;
+  if (S.layout !== 's') prevLayout = S.layout;
   S.layout = k; save();
   document.body.classList.toggle('layout-a', k === 'a');
   document.body.classList.toggle('layout-s', k === 's');
   document.body.classList.toggle('layout-v', k === 'v');
   if (k === 'v') document.querySelector('.tabs button[data-tab="view"]').click();
-  else if ($('tab-view').classList.contains('active')) document.querySelector('.tabs button[data-tab="screen"]').click();
-  document.body.classList.toggle('mini', k === 'b');
+  const mini = k === 's' && !!desktop; // 桌面版簡易模式：主視窗縮成一列、永遠在最上層
+  document.body.classList.toggle('mini', mini);
   $('btnLayout').textContent = '介面：' + LAYOUT_NAME[k];
-  $('btnExpand').classList.toggle('hidden', k !== 'b');
+  $('btnExpand').classList.toggle('hidden', !mini);
   document.querySelectorAll('.lay').forEach(b => b.classList.toggle('cur', b.dataset.layout === k));
-  // 字幕設定：A 放在控制中心卡片裡，其他放在左欄下方
+  // 字幕設定：控制中心放在卡片裡，簡易模式放在簡易區，工作台放在左欄下方（字幕位置另外在最上方工具列，所有介面都看得到）
   (k === 'a' ? $('aSubHost') : k === 's' ? $('sSubHost') : document.querySelector('.left')).appendChild(document.querySelector('.subcfg'));
-  if (desktop && (k === 'b') !== wasMini) desktop.setMini(k === 'b');
-  if (k === 'b' && !desktop) status('網頁版的 B 介面只會收合畫面；要讓工具列浮在所有視窗最上層，請使用桌面版。');
+  if (desktop && mini !== wasMini) desktop.setMini(mini);
   if (k === 'a') refreshA();
   if (k === 's' && !running) status('簡易模式：選好語言按「● 開始」，字幕會出現在浮動視窗，永遠在所有程式最上方（可拖曳、可調大小）。');
 }
 $('btnLayout').onclick = () => $('dlgLayout').showModal();
-$('btnExpand').onclick = () => setLayout(prevLayout === 'b' ? 's' : prevLayout);
+$('btnExpand').onclick = () => setLayout(prevLayout === 's' ? 'v' : prevLayout);
 document.querySelectorAll('.lay').forEach(b => b.onclick = () => { setLayout(b.dataset.layout); $('dlgLayout').close(); });
 
 function refreshA() {
@@ -1285,6 +1291,19 @@ function refreshA() {
     ? `引擎：線上 AI（${esc(baseUrl())}）<br>語音模型：<b>${esc(S.asrModel || '尚未檢查')}</b><br>翻譯模型：<b>${esc(S.llmModel || '尚未檢查')}</b>`
     : `引擎：免費・免 Key<br>語音模型：<b>${esc((S.localAsr || '').split('/')[1] || '')}</b><br>翻譯模型：<b>Chrome 內建翻譯／${esc(S.localMt.split('/')[1])}</b>`;
 }
+$('aAudioSrc').value = S.audioSrc;
+$('aAudioSrc').onchange = e => { S.audioSrc = e.target.value; $('audioSrc').value = S.audioSrc; save(); status(S.audioSrc === 'mic' ? '聲音來源：麥克風' : '聲音來源：分享畫面的聲音' + (S.audioSrc === 'both' ? '＋麥克風' : '') + '（按「● 開始」時會請你選要分享的畫面或分頁）'); };
+$('audioSrc').addEventListener('change', () => { $('aAudioSrc').value = $('audioSrc').value; });
+$('aShare').onclick = async () => {
+  try {
+    const ds = await getDisplayStream();
+    $('aVideo').srcObject = ds; $('aVideo').classList.remove('hidden');
+    const hasAudio = ds.getAudioTracks().length > 0;
+    if (hasAudio && S.audioSrc === 'mic') { S.audioSrc = 'display'; $('aAudioSrc').value = 'display'; $('audioSrc').value = 'display'; save(); }
+    $('aShareHint').textContent = hasAudio ? '✓ 已分享畫面與聲音，聲音來源已改成「分享畫面的聲音」。按「● 開始」就會翻譯這個聲音。' : '已分享畫面，但沒有聲音：要翻譯影片或會議的聲音，請重新分享並選「Chrome 分頁」，勾選「分享分頁音訊」。';
+    ds.getVideoTracks()[0].addEventListener('ended', () => { $('aVideo').classList.add('hidden'); });
+  } catch (e) { status('無法分享畫面：' + e.message, true); }
+};
 $('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aOpen').onclick = () => { $('advanced').open = true; dlg.showModal(); };
@@ -1617,4 +1636,4 @@ async function runChecks() {
 }
 runChecks();
 window.addEventListener('online', runChecks); window.addEventListener('offline', runChecks);
-setLayout(new URLSearchParams(location.search).get('layout') || S.layout || 'c');
+setLayout(new URLSearchParams(location.search).get('layout') || S.layout || 'v');

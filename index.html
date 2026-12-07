@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss://generativelanguage.googleapis.com wss://api.openai.com blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body>
 <header class="topbar">
@@ -19,6 +19,7 @@
     <button id="engLocal">免費・免 Key</button>
     <button id="engOnline" class="on">線上 AI（需 Key）</button>
   </div>
+  <label class="inline tpos" title="浮動字幕的位置">字幕 <select id="tSubPos"><option value="bottom">下方</option><option value="top">上方</option><option value="left">左邊（直式）</option><option value="right">右邊（直式）</option></select></label>
   <button id="btnSettings" class="ghost">設定</button>
   <button id="btnStart" class="primary">● 開始</button>
   <span class="tlvl" title="麥克風音量"><i id="tLvl"></i></span>
@@ -63,6 +64,15 @@
             <button id="aOpen" class="ghost sm">API Key 設定</button>
           </div>
           <div id="aResult" class="small"></div>
+        </section>
+        <section class="card">
+          <h2>畫面與聲音來源</h2>
+          <div class="row">
+            <button id="aShare" class="ghost sm">🖥 分享畫面／分頁（含聲音）</button>
+            <label class="inline small">聲音來源 <select id="aAudioSrc"><option value="mic">麥克風</option><option value="display">分享畫面的聲音</option><option value="both">兩者</option></select></label>
+          </div>
+          <video id="aVideo" class="avideo hidden" autoplay muted playsinline></video>
+          <div id="aShareHint" class="small muted">要翻譯 Google Meet、YouTube 等聲音：按「分享畫面／分頁」，選 Chrome 分頁並勾選「分享分頁音訊」，聲音來源選「分享畫面的聲音」。</div>
         </section>
         <section class="card" id="aSubHost">
           <h2>字幕設定</h2>
@@ -288,28 +298,18 @@
     <div class="layouts">
       <button type="button" data-layout="v" class="lay">
         <div class="thumb tv"><i class="sl"></i><i class="lv"></i><b></b></div>
-        <strong>簡報翻譯（預設）</strong>
-        <span>左邊看 PDF／PPT（Page Up／Page Down 翻頁），右邊即時翻譯與逐字稿。</span>
+        <strong>工作台（預設）</strong>
+        <span>左邊：PDF／PPT 簡報（Page Up／Page Down 翻頁）、螢幕擷取、文件翻譯；右邊：即時翻譯、逐字稿、AI 摘要。</span>
       </button>
       <button type="button" data-layout="s" class="lay">
         <div class="thumb ts"><i class="l1"></i><i class="bt"></i><b></b></div>
         <strong>簡易</strong>
-        <span>只選語言、按開始，字幕浮在畫面上。最適合演講與上課。</span>
-      </button>
-      <button type="button" data-layout="c" class="lay">
-        <div class="thumb tc"><i class="sc"></i><i class="tr"></i><i class="sm"></i><b></b></div>
-        <strong>C 工作台</strong>
-        <span>左邊看畫面或 PPT／PDF，右邊是逐字稿與 AI 摘要。適合開會、上課做紀錄。</span>
+        <span>只剩一條工具列，字幕顯示在浮動視窗、永遠在所有程式最上方。桌面版會縮成一列浮動工具列。</span>
       </button>
       <button type="button" data-layout="a" class="lay">
         <div class="thumb ta"><i class="nav"></i><i class="c1"></i><i class="c2"></i><i class="pv"></i><b></b></div>
-        <strong>A 控制中心</strong>
+        <strong>控制中心</strong>
         <span>深色面板，連線、模型、字幕設定一目了然。適合第一次設定或調整。</span>
-      </button>
-      <button type="button" data-layout="b" class="lay">
-        <div class="thumb tb"><i class="bar"></i><b></b></div>
-        <strong>B 極簡工具列</strong>
-        <span>只剩一列浮動工具列＋字幕，不擋畫面。適合看 Meet 或簡報時使用。</span>
       </button>
     </div>
     <div class="row end"><button value="close" class="ghost">關閉</button></div>
@@ -325,6 +325,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>
