@@ -843,7 +843,7 @@ function renderUsage() {
   const box = $('usageDetail'); if (!box) return;
   const row = (name, o) => `<tr><td>${name}</td><td>${fmtMin(o.inSec)}</td><td>${fmtMin(o.outSec)}</td><td>${o.tokIn || o.tokOut ? (o.tokIn + o.tokOut).toLocaleString() : '—'}</td><td>${freeG ? '免費' : fmtUsd(o.cost)}</td></tr>`;
   box.innerHTML = `<table class="utable"><tr><th></th><th>送出的聲音</th><th>AI 回傳的聲音</th><th>翻譯文字 token</th><th>估計費用</th></tr>${row('這次', US)}${row('今天', U.d)}${row('本月', U.m)}</table>` +
-    (U.budget > 0 ? `<p class="small">每月預算 ${fmtUsd(U.budget)}，本月已用約 ${fmtUsd(U.m.cost)}，<b>剩約 ${fmtUsd(Math.max(0, U.budget - U.m.cost))}</b>${!freeG && U.m.cost > 0 ? `（照這樣用，大約還能用 ${Math.max(0, Math.floor((U.budget - U.m.cost) / (U.m.cost / Math.max(1, U.m.inSec / 60))))} 分鐘）` : ''}。</p>` : '<p class="small muted">設定每月預算後，會顯示還剩多少。</p>');
+    (U.budget > 0 ? `<p class="small">每月預算 ${fmtUsd(U.budget)}，本月已用約 ${fmtUsd(U.m.cost)}，<b>剩約 ${fmtUsd(Math.max(0, U.budget - U.m.cost))}</b>${!freeG ? `（照這樣用，大約還能用 ${Math.max(0, Math.floor((U.budget - U.m.cost) / (U.m.inSec >= 60 ? U.m.cost / (U.m.inSec / 60) : (S.liveMode === 'openai' ? PRICE.oaAsr : PRICE.gemIn + PRICE.gemOut))))} 分鐘）` : ''}。</p>` : '<p class="small muted">設定每月預算後，會顯示還剩多少。</p>');
 }
 
 // 用量與額度設定
