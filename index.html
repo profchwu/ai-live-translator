@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss://generativelanguage.googleapis.com wss://api.openai.com blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 </head>
 <body>
 <header class="topbar">
@@ -15,17 +15,19 @@
   <label class="inline">辨識語言 <select id="srcLang"></select></label>
   <button id="btnSwap" class="ghost swap" title="原始語言與翻譯語言對調" aria-label="原始語言與翻譯語言對調">⇄</button>
   <label class="inline">輸出語言 <select id="dstLang"></select></label>
+  <label class="inline tsrc" title="要翻譯哪裡的聲音">來源 <select id="tSrc"><option value="mic">🎤 麥克風</option><option value="display">🖥 分享的畫面／分頁</option><option value="both">🎤＋🖥 兩者</option></select></label>
+  <button id="btnStart" class="primary">● 開始</button>
+  <span class="tlvl" title="音量"><i id="tLvl"></i></span>
+  <label class="inline tpos" title="浮動字幕的位置">字幕 <select id="tSubPos"><option value="bottom">下方</option><option value="top">上方</option><option value="left">左邊（直式）</option><option value="right">右邊（直式）</option></select></label>
+  <button id="btnPip" class="ghost" title="開啟永遠在最上層的浮動字幕視窗">↗ 浮動字幕</button>
+  <span class="tsep"></span>
   <div class="seg" role="group" aria-label="引擎">
     <button id="engLocal">免費・免 Key</button>
     <button id="engOnline" class="on">線上 AI（需 Key）</button>
   </div>
-  <label class="inline tpos" title="浮動字幕的位置">字幕 <select id="tSubPos"><option value="bottom">下方</option><option value="top">上方</option><option value="left">左邊（直式）</option><option value="right">右邊（直式）</option></select></label>
-  <button id="btnSettings" class="ghost">設定</button>
-  <button id="btnStart" class="primary">● 開始</button>
-  <span class="tlvl" title="麥克風音量"><i id="tLvl"></i></span>
   <button id="usageChip" class="ghost sm usagechip hidden" title="AI 用量與額度（點開看明細）">AI 用量</button>
-  <button id="btnPip" class="ghost tonly">浮動字幕</button>
-  <button id="btnLayout" class="ghost">介面：C 工作台</button>
+  <button id="btnSettings" class="ghost">設定</button>
+  <button id="btnLayout" class="ghost">介面：工作台</button>
   <button id="btnExpand" class="ghost hidden">展開</button>
 </header>
 
@@ -54,34 +56,28 @@
 <main class="layout">
   <section class="left">
     <div id="panelA" class="panelA">
-      <div class="cardsA">
-        <section class="card">
-          <h2>連線與模型</h2>
-          <div id="aEngine" class="small"></div>
-          <div class="row">
-            <button id="aCheck" class="ghost sm">檢查可用模型</button>
-            <button id="aTest" class="ghost sm">測試連線</button>
-            <button id="aOpen" class="ghost sm">API Key 設定</button>
-          </div>
-          <div id="aResult" class="small"></div>
-        </section>
-        <section class="card">
-          <h2>畫面與聲音來源</h2>
-          <div class="row">
-            <button id="aShare" class="ghost sm">🖥 分享畫面／分頁（含聲音）</button>
-            <label class="inline small">聲音來源 <select id="aAudioSrc"><option value="mic">麥克風</option><option value="display">分享畫面的聲音</option><option value="both">兩者</option></select></label>
-          </div>
-          <video id="aVideo" class="avideo hidden" autoplay muted playsinline></video>
-          <div id="aShareHint" class="small muted">要翻譯 Google Meet、YouTube 等聲音：按「分享畫面／分頁」，選 Chrome 分頁並勾選「分享分頁音訊」，聲音來源選「分享畫面的聲音」。</div>
-        </section>
-        <section class="card" id="aSubHost">
-          <h2>字幕設定</h2>
-        </section>
+      <div class="stageA">
+        <div class="abar">
+          <button id="aShare" class="ghost">🖥 分享畫面／分頁</button>
+          <button id="aStart" class="primary">● 開始</button>
+          <span id="aShareHint" class="small muted">① 按「🖥 分享畫面／分頁」選要翻譯的分頁（勾選「分享分頁音訊」）　② 按「● 開始」　字幕會出現在畫面正下方。只用麥克風就直接按「● 開始」。</span>
+        </div>
+        <div class="avwrap">
+          <video id="aVideo" autoplay muted playsinline></video>
+          <div id="aEmpty" class="hint">尚未分享畫面<br><small>分享 YouTube、Google Meet 分頁後，畫面會顯示在這裡，翻譯字幕在下方。</small></div>
+        </div>
+        <div id="previewSubA" class="asub" aria-live="polite"><div class="s"></div><div class="d">按「● 開始」後，翻譯字幕會出現在這裡</div></div>
       </div>
-      <div class="previewA">
-        <div class="muted small">桌面預覽（字幕永遠浮在最上層）</div>
-        <div id="previewSubA" class="pagesub" style="display:block"><div class="s"></div><div class="d">字幕會出現在這裡</div></div>
-      </div>
+      <details class="card adv">
+        <summary>連線與模型</summary>
+        <div id="aEngine" class="small"></div>
+        <div class="row">
+          <button id="aCheck" class="ghost sm">檢查可用模型</button>
+          <button id="aTest" class="ghost sm">測試連線</button>
+          <button id="aOpen" class="ghost sm">API Key 設定</button>
+        </div>
+        <div id="aResult" class="small"></div>
+      </details>
     </div>
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="view">簡報（PDF／PPT）</button>
@@ -114,7 +110,7 @@
     <div id="tab-screen" class="tabpane active">
       <div class="stage">
         <video id="screenVideo" autoplay muted playsinline></video>
-        <div id="stageHint" class="hint">按右上角「● 開始」，對著麥克風說話就會即時辨識與翻譯，<br>同時會跳出浮動字幕視窗，把它拖到螢幕最下方，再打開 PPT／PDF 即可。<br>想看著 PPT、PDF 或 Meet 翻譯，可按下方「選擇畫面」。</div>
+        <div id="stageHint" class="hint">按下方「選擇畫面」分享 Meet、YouTube 分頁或簡報視窗，畫面會顯示在這裡。<br>上方「來源」選「🖥 分享的畫面／分頁」再按「● 開始」，翻譯會顯示在右邊。</div>
         <div id="pageSub" class="pagesub"><div class="s"></div><div class="d"></div></div>
       </div>
       <div class="row">
@@ -135,15 +131,6 @@
       <div id="docOut" class="docout"></div>
     </div>
 
-    <div class="subcfg">
-      <span>浮動字幕：</span>
-      <label class="inline">位置
-        <select id="subPos"><option value="bottom">下方（橫式）</option><option value="top">上方（橫式）</option><option value="left">左邊（直式，約 25% 寬，列出之前的句子）</option><option value="right">右邊（直式，約 25% 寬，列出之前的句子）</option></select>
-      </label>
-      <label class="inline">字體 <input type="range" id="subSize" min="16" max="72" value="32"> <span id="subSizeVal">32</span>px</label>
-      <label class="inline"><input type="checkbox" id="subShowSrc" checked> 顯示原文</label>
-      <button id="btnFloat" class="ghost">開啟浮動字幕</button>
-    </div>
   </section>
 
   <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="拖曳調整左右大小" tabindex="0"></div>
@@ -179,14 +166,16 @@
     <h2>設定</h2>
 
     <fieldset>
-      <legend>基本</legend>
-      <label>聲音來源
-        <select id="audioSrc">
-          <option value="mic">麥克風（預設）</option>
-          <option value="display">分享畫面的聲音（Google Meet、影片）</option>
-          <option value="both">兩者</option>
-        </select>
+      <legend>浮動字幕</legend>
+    <div class="subcfg">
+            <label class="inline">位置
+        <select id="subPos"><option value="bottom">下方（橫式）</option><option value="top">上方（橫式）</option><option value="left">左邊（直式，約 25% 寬，列出之前的句子）</option><option value="right">右邊（直式，約 25% 寬，列出之前的句子）</option></select>
       </label>
+      <label class="inline">字體 <input type="range" id="subSize" min="16" max="72" value="32"> <span id="subSizeVal">32</span>px</label>
+      <label class="inline"><input type="checkbox" id="subShowSrc" checked> 顯示原文</label>
+      <button id="btnFloat" type="button" class="ghost">開啟浮動字幕</button>
+    </div>
+      <select id="audioSrc" hidden><option value="mic">mic</option><option value="display">display</option><option value="both">both</option></select>
     </fieldset>
 
 
@@ -325,6 +314,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=32"></script>
+<script type="module" src="app.js?v=33"></script>
 </body>
 </html>

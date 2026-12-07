@@ -89,7 +89,9 @@ async function swapLangs() {
   if (running) { stop(); await new Promise(r => setTimeout(r, 300)); $('btnStart').click(); }
 }
 $('btnSwap').onclick = swapLangs;
-$('audioSrc').value = S.audioSrc; $('audioSrc').onchange = e => { S.audioSrc = e.target.value; save(); };
+$('audioSrc').value = $('tSrc').value = S.audioSrc;
+$('audioSrc').onchange = e => { S.audioSrc = $('tSrc').value = e.target.value; save(); };
+$('tSrc').onchange = e => { $('audioSrc').value = e.target.value; $('audioSrc').dispatchEvent(new Event('change')); status(S.audioSrc === 'mic' ? '來源：麥克風。按「● 開始」就會翻譯。' : '來源：分享的畫面／分頁' + (S.audioSrc === 'both' ? '＋麥克風' : '') + '。按「● 開始」時會請你選分頁，記得勾選「分享分頁音訊」。'); };
 
 function setEngine(eng) {
   S.engine = eng; save(); if (typeof renderUsage === 'function') setTimeout(renderUsage, 0);
@@ -526,7 +528,8 @@ async function getDisplayStream() {
   if (desktop) await pickDesktopSource();
   displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   $('screenVideo').srcObject = displayStream; $('screenVideo').classList.add('on'); $('stageHint').classList.add('hidden');
-  displayStream.getVideoTracks()[0].addEventListener('ended', () => { $('screenVideo').classList.remove('on'); $('stageHint').classList.remove('hidden'); displayStream = null; });
+  $('aVideo').srcObject = displayStream; document.body.classList.add('shared');
+  displayStream.getVideoTracks()[0].addEventListener('ended', () => { $('screenVideo').classList.remove('on'); $('stageHint').classList.remove('hidden'); $('aVideo').srcObject = null; document.body.classList.remove('shared'); displayStream = null; });
   return displayStream;
 }
 function pickDesktopSource() {
@@ -700,7 +703,7 @@ $('btnStart').onclick = async () => {
   if (starting) return;
   warmChromeTranslator(); // 在使用者按下按鈕的當下觸發 Chrome 內建翻譯模型下載（需要使用者操作）
   // 簡報翻譯介面已經在右邊顯示翻譯，不自動跳浮動視窗（需要時按「開啟浮動字幕」）
-  if (S.autoFloat !== false && S.layout !== 'v' && !desktop && !pipWin && 'documentPictureInPicture' in window) openPip().catch(() => {});
+  if (S.autoFloat !== false && S.layout === 's' && !desktop && !pipWin && 'documentPictureInPicture' in window) openPip().catch(() => {});
   starting = true; $('btnStart').textContent = '準備中…'; $('btnStart').disabled = true;
   try { await start(); }
   catch (e) { status('無法開始：' + e.message, true); stop(); }
@@ -1239,6 +1242,19 @@ $('btnFloat').onclick = async () => {
   if (!('documentPictureInPicture' in window)) { status('這個瀏覽器不支援浮動視窗，請用 Chrome 或 Edge，或改用桌面版。', true); return; }
   await openPip();
 };
+// 浮動字幕視窗上的小工具列：開始／停止、關閉（不必切回主視窗）
+function pipChrome() {
+  const d = pipWin.document, bar = d.createElement('div');
+  bar.id = 'pbar';
+  bar.innerHTML = '<style>#pbar{position:fixed;top:4px;right:6px;display:flex;gap:4px;z-index:9;opacity:.35;transition:opacity .15s}#pbar:hover,#pbar.rec{opacity:1}#pbar button{font:600 12px Noto Sans TC,Microsoft JhengHei,sans-serif;border:0;border-radius:999px;padding:3px 10px;cursor:pointer;background:#4C8DFF;color:#0F1115}#pbar button.rec{background:#E5484D;color:#fff}#pbar button.x{background:#333;color:#ddd}</style><button id="pStart"></button><button class="x" id="pClose" title="關閉浮動字幕">✕</button>';
+  d.body.appendChild(bar);
+  const sync = () => { const b = d.getElementById('pStart'); if (!b) return; b.textContent = $('btnStart').textContent; const r = $('btnStart').classList.contains('rec'); b.classList.toggle('rec', r); bar.classList.toggle('rec', !r); b.disabled = $('btnStart').disabled; };
+  sync(); const mo = new MutationObserver(sync); mo.observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
+  d.getElementById('pStart').onclick = () => $('btnStart').click();
+  d.getElementById('pClose').onclick = () => pipWin && pipWin.close();
+  document.body.classList.add('pip-on');
+  pipWin.addEventListener('pagehide', () => { pipWin = null; mo.disconnect(); document.body.classList.remove('pip-on'); });
+}
 async function openPip() {
   pipWin = await documentPictureInPicture.requestWindow(pipSize());
   if (subVertical()) {
@@ -1246,14 +1262,13 @@ async function openPip() {
     const list = pipWin.document.getElementById('list');
     list.addEventListener('wheel', () => { list.dataset.touched = '1'; }); // 使用者往上捲看舊句子時，不強制跳回最下面（捲回底部後恢復自動捲動）
     stylePip(); renderPipList();
-    pipWin.addEventListener('pagehide', () => { pipWin = null; });
+    pipChrome();
     status(`直式浮動字幕已開啟：把它拖到螢幕${S.subPos === 'left' ? '左' : '右'}邊（約佔 25% 寬），會一直浮在所有程式上方，舊句子往上捲。`);
     return;
   }
   pipWin.document.body.innerHTML = '<div id="w" style="position:fixed;inset:0;display:flex;justify-content:center;background:#111;font-family:Noto Sans TC,Microsoft JhengHei,PingFang TC,sans-serif"><div style="text-align:center;padding:6px 16px 10px"><div id="ps" style="color:#cfd3d8;opacity:.6"></div><div id="p" style="color:#fff;opacity:.6;font-weight:600;line-height:1.3;margin-bottom:6px"></div><div id="s" style="color:#cfd3d8"></div><div id="d" style="color:#fff;font-weight:700;line-height:1.35">AI 即時翻譯字幕</div></div><div style="position:fixed;left:0;right:0;bottom:0;height:4px;background:#333"><div id="lvl" style="height:100%;width:0;background:#4ADE80;transition:width .1s"></div></div></div>';
   pipWin.document.body.style.margin = '0';
-  stylePip();
-  pipWin.addEventListener('pagehide', () => { pipWin = null; });
+  stylePip(); pipChrome();
   status('浮動字幕已開啟，會一直浮在 PPT／PDF 上面；把它拖到螢幕最下方（或最上方）即可。');
 }
 
@@ -1277,7 +1292,6 @@ function setLayout(k) {
   $('btnExpand').classList.toggle('hidden', !mini);
   document.querySelectorAll('.lay').forEach(b => b.classList.toggle('cur', b.dataset.layout === k));
   // 字幕設定：控制中心放在卡片裡，簡易模式放在簡易區，工作台放在左欄下方（字幕位置另外在最上方工具列，所有介面都看得到）
-  (k === 'a' ? $('aSubHost') : k === 's' ? $('sSubHost') : document.querySelector('.left')).appendChild(document.querySelector('.subcfg'));
   if (desktop && mini !== wasMini) desktop.setMini(mini);
   if (k === 'a') refreshA();
   if (k === 's' && !running) status('簡易模式：選好語言按「● 開始」，字幕會出現在浮動視窗，永遠在所有程式最上方（可拖曳、可調大小）。');
@@ -1291,19 +1305,20 @@ function refreshA() {
     ? `引擎：線上 AI（${esc(baseUrl())}）<br>語音模型：<b>${esc(S.asrModel || '尚未檢查')}</b><br>翻譯模型：<b>${esc(S.llmModel || '尚未檢查')}</b>`
     : `引擎：免費・免 Key<br>語音模型：<b>${esc((S.localAsr || '').split('/')[1] || '')}</b><br>翻譯模型：<b>Chrome 內建翻譯／${esc(S.localMt.split('/')[1])}</b>`;
 }
-$('aAudioSrc').value = S.audioSrc;
-$('aAudioSrc').onchange = e => { S.audioSrc = e.target.value; $('audioSrc').value = S.audioSrc; save(); status(S.audioSrc === 'mic' ? '聲音來源：麥克風' : '聲音來源：分享畫面的聲音' + (S.audioSrc === 'both' ? '＋麥克風' : '') + '（按「● 開始」時會請你選要分享的畫面或分頁）'); };
-$('audioSrc').addEventListener('change', () => { $('aAudioSrc').value = $('audioSrc').value; });
 $('aShare').onclick = async () => {
   try {
+    if (displayStream && displayStream.active) { displayStream.getTracks().forEach(t => t.stop()); displayStream = null; }
     const ds = await getDisplayStream();
-    $('aVideo').srcObject = ds; $('aVideo').classList.remove('hidden');
     const hasAudio = ds.getAudioTracks().length > 0;
-    if (hasAudio && S.audioSrc === 'mic') { S.audioSrc = 'display'; $('aAudioSrc').value = 'display'; $('audioSrc').value = 'display'; save(); }
-    $('aShareHint').textContent = hasAudio ? '✓ 已分享畫面與聲音，聲音來源已改成「分享畫面的聲音」。按「● 開始」就會翻譯這個聲音。' : '已分享畫面，但沒有聲音：要翻譯影片或會議的聲音，請重新分享並選「Chrome 分頁」，勾選「分享分頁音訊」。';
-    ds.getVideoTracks()[0].addEventListener('ended', () => { $('aVideo').classList.add('hidden'); });
+    if (hasAudio && S.audioSrc === 'mic') { $('audioSrc').value = 'display'; $('audioSrc').dispatchEvent(new Event('change')); }
+    $('aShareHint').textContent = hasAudio ? '✓ 已分享畫面與聲音。按「● 開始」就會翻譯，字幕在畫面正下方。' : '已分享畫面，但沒有聲音：要翻譯影片或會議，請重新分享並選「Chrome 分頁」，勾選「分享分頁音訊」。';
+    $('aShare').textContent = '🖥 換一個畫面';
+    ds.getVideoTracks()[0].addEventListener('ended', () => { $('aShare').textContent = '🖥 分享畫面／分頁'; });
   } catch (e) { status('無法分享畫面：' + e.message, true); }
 };
+$('aStart').onclick = () => $('btnStart').click();
+new MutationObserver(() => { $('aStart').textContent = $('btnStart').textContent; $('aStart').classList.toggle('rec', $('btnStart').classList.contains('rec')); $('aStart').disabled = $('btnStart').disabled; })
+  .observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
 $('aCheck').onclick = async () => { await checkModels(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aTest').onclick = async () => { $('aResult').textContent = '測試中…'; await $('btnTestConn').onclick(); $('aResult').innerHTML = $('connResult').innerHTML; refreshA(); };
 $('aOpen').onclick = () => { $('advanced').open = true; dlg.showModal(); };
