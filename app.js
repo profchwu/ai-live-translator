@@ -45,10 +45,10 @@ const desktop = window.desktop || null;
 const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
-  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 9,
+  engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 10,
   liveMode: 'gemini', geminiKey: '', geminiPick: '', geminiModels: [], geminiModelsAt: 0,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
-  maxSeg: 12, silenceMs: 600, vocab: '',
+  maxSeg: 10, silenceMs: 600, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
 }, JSON.parse(localStorage.getItem('aiTranslator') || '{}'));
 if ((S.v || 1) < 5) { S.layout = 's'; }
@@ -57,7 +57,8 @@ if ((S.v || 1) < 6) { S.maxSeg = 6; S.silenceMs = 500; }
 if ((S.v || 1) < 7) { S.maxSeg = 12; S.silenceMs = 600; }
 if ((S.v || 1) < 8) { S.localAsr = 'onnx-community/whisper-small'; S.localMt = 'Xenova/nllb-200-distilled-600M'; }
 if ((S.v || 1) < 9) { S.layout = 'v'; }
-if ((S.v || 1) < 9) { S.v = 9; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
+if ((S.v || 1) < 10) { S.maxSeg = Math.min(S.maxSeg || 10, 10); }
+if ((S.v || 1) < 10) { S.v = 10; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
 const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
 const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
 
@@ -482,7 +483,15 @@ function splitClauses(text) {
     }
     if (buf.trim()) { if (out.length && buf.trim().split(/\s+/).length < 3) out[out.length - 1] += ' ' + buf.trim(); else out.push(buf.trim()); }
   }
-  return out.filter(Boolean);
+  // 沒有標點的長句（連續講話）：每 10 個字切一段，前面翻過的段落會直接用快取，不用重翻
+  const res = [];
+  for (const c of out.filter(Boolean)) {
+    const w = c.split(/\s+/);
+    if (w.length > 14) for (let i = 0; i < w.length; i += 10) res.push(w.slice(i, i + 10).join(' '));
+    else if (!/\s/.test(c) && c.length > 30) for (let i = 0; i < c.length; i += 20) res.push(c.slice(i, i + 20));
+    else res.push(c);
+  }
+  return res;
 }
 const mtCache = new Map(); // 已翻過的子句（邊說邊翻時翻過的，整句說完就不用再翻）
 async function nllbTranslate(text, src, dstId) {
@@ -549,11 +558,14 @@ function startWebSpeech() {
   rec.onspeechstart = () => { liveNote('🎤 聽到聲音，辨識中…'); };
   rec.onresult = (e) => {
     gotResult = true;
+    // 連續講話時 Chrome 會給好幾段「還沒定案」的結果，要全部接起來顯示與翻譯（只拿最後一段會讓翻譯看起來卡住）
+    let interimTxt = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i], txt = r[0].transcript.trim();
       if (!txt) continue;
-      if (r.isFinal) handleFinal(txt); else liveUpdate(txt, wsSeg);
+      if (r.isFinal) handleFinal(txt); else interimTxt += (interimTxt ? ' ' : '') + txt;
     }
+    if (interimTxt) liveUpdate(interimTxt, wsSeg);
   };
   rec.onerror = (e) => {
     console.warn('SpeechRecognition error', e.error, e.message);
@@ -724,7 +736,8 @@ function onAudio(raw, rate) {
     return;
   }
   // 斷句：靜音夠久就斷；句子超過 6 秒時，只要有短暫停頓（0.25 秒）就斷，盡量在完整句子處切開；最長 maxSeg 秒強制切
-  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 4000 && silentMs >= 250) || segMs >= S.maxSeg * 1000)) flushSegment();
+  // 連續講話（幾乎沒有停頓）：超過 7 秒只要有 0.12 秒的小停頓就切，最長 maxSeg 秒強制切，翻譯不會一直等
+  if (inSpeech && ((silentMs >= S.silenceMs && segMs > 1000) || (segMs > 4000 && silentMs >= 250) || (segMs > 7000 && silentMs >= 120) || segMs >= S.maxSeg * 1000)) flushSegment();
   else if (inSpeech && segMs > 900 && S.engine === 'local' && !busy && !interimBusy && Date.now() - lastInterim > 700) interim();
 }
 // 邊說邊出字：說話中每 0.7 秒用目前聽到的內容先辨識一次，先顯示原文字幕
@@ -759,17 +772,28 @@ async function quickTranslate(txt, seg) {
   const ct = chromeTr[src + '>' + S.dstLang];
   // 沒有 Chrome 內建翻譯時：本機翻譯模型在顯示卡上夠快，只翻「已經說完的子句」（到最後一個逗號/句號為止），品質和整句翻一樣
   let part = txt;
-  if (!ct) { if (!localMt || !mtFast) return; const m = txt.match(/^[\s\S]*[,.?!;，。？！；](?=\s|$)/); if (!m || m[0].trim().split(/\s+/).length < 3) return; part = m[0]; }
+  if (!ct) {
+    if (!localMt || !mtFast) return;
+    // 翻到最後一個標點為止；連續講話、沒有標點（例如 Chrome 即時辨識）或標點後面又講了很長一段時，
+    // 就翻到「倒數兩個字之前」（最後兩個字常常還會被改），不用等停頓，翻譯才會一直跟著動
+    const m = txt.match(/^[\s\S]*[,.?!;，。？！；](?=\s|$)/);
+    const wc = (t) => /\s/.test(t.trim()) ? t.trim().split(/\s+/).length : Math.ceil(t.trim().length / 2);
+    if (m && wc(m[0]) >= 3 && wc(txt) - wc(m[0]) < 8) part = m[0];
+    else if (/\s/.test(txt.trim())) { const w = txt.trim().split(/\s+/); if (w.length < 5) return; part = w.slice(0, -2).join(' '); }
+    else { if (txt.length < 8) return; part = txt.slice(0, -2); }
+  }
   if (qtBusy) { qtPending = { txt, seg }; return; }
   qtBusy = true;
   try {
     const d = ct ? (await ct.translate(txt)).trim() : await nllbTranslate(part, src, S.dstLang);
     // 避免譯文忽長忽短閃動：同一句話，新的譯文明顯比較短就不換
-    if (d && live && live.seg === seg && live.src.startsWith(txt.slice(0, Math.max(1, txt.length - 12))) && !(live.dst && live.dst !== '…' && d.length < live.dst.length * 0.7)) { live.dst = d; renderSubs(); }
+    // （辨識結果中途被改寫時，前面幾個字可能不同；只要還是同一句就照樣更新，翻譯才不會卡住）
+    if (d && live && live.seg === seg && !(live.dst && live.dst !== '…' && d.length < live.dst.length * 0.6)) { live.dst = d; renderSubs(); }
   } catch {}
   finally {
     qtBusy = false;
-    if (qtPending) { const p = qtPending; qtPending = null; if (live && live.seg === p.seg && live.src === p.txt) quickTranslate(p.txt, p.seg); }
+    // 翻譯期間又有新的辨識結果：馬上翻最新的那一版（不會漏掉）
+    if (qtPending) { qtPending = null; if (live && live.src) quickTranslate(live.src, live.seg); }
   }
 }
 function flushSegment() {
