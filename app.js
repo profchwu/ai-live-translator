@@ -1064,7 +1064,7 @@ applySubCfg();
 function subRows() {
   const rows = entries.filter(e => e.src).slice(-2).map(e => ({ src: e.src, dst: e.pending ? (e.liveDst || '…') : e.dst, pending: e.pending }));
   // 上一句如果還在翻譯，先顯示它的原文，不會只看到「…」
-  if (rows.length && live && live.src && rows[rows.length - 1].dst === '…') rows[rows.length - 1].dst = rows[rows.length - 1].src;
+  rows.forEach((r, i) => { if (r.dst === '…' && (i < rows.length - 1 || (live && live.src))) r.dst = r.src; });
   if (live && live.src) rows.push({ src: live.src, dst: live.dst || '…', pending: true });
   return rows.slice(-2);
 }
