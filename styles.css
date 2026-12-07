@@ -217,3 +217,4 @@ body.layout-v .layout{min-height:0;flex-wrap:nowrap;flex:1 1 0}
 body.layout-v .left, body.layout-v #tab-view{min-height:0}
 body.layout-v .right{overflow-y:auto}
 body.layout-v.models-ready #modelPanel{display:none}
+body.layout-s .topbar button, body.layout-s .topbar .seg button{white-space:nowrap}
