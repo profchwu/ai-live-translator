@@ -49,7 +49,7 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 
 ## 最快最準：即時同步口譯（像 Gemini Live）
 設定 → 進階 → 「即時同步口譯」：
-- **Gemini 3.5 Live Translate（推薦）**：Google 專門做即時口譯的模型，邊說邊出原文和譯文。到 [Google AI Studio](https://aistudio.google.com/apikey) 免費申請 API Key，貼上後按「測試即時口譯連線」，再按「開始」。免費額度內不收費；付費約每分鐘 US$0.037（輸入 0.0053 + 輸出 0.0315，見 [Gemini API 價格](https://ai.google.dev/pricing)）。
+- **Gemini 4 Live Translate（推薦，2026-12 最新）**：Google 專門做即時口譯的模型，邊說邊出原文和譯文。到 [Google AI Studio](https://aistudio.google.com/apikey) 免費申請 API Key，貼上後按「測試即時口譯連線」，再按「開始」。程式每天自動檢查，Google 推出更新的 Live Translate 模型會自動換上；也可在「Gemini 模型」手動選（含通用的 Gemini 4 Live）。免費額度內不收費；付費約每分鐘 US$0.037（輸入 0.0053 + 輸出 0.0315，見 [Gemini API 價格](https://ai.google.dev/pricing)）。
 - **OpenAI Realtime**：gpt-live-transcribe 串流辨識（US$0.017／分鐘）＋ GPT 翻譯，使用下方 OpenAI API Key。
 
 ## 引擎
