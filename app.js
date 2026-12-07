@@ -75,6 +75,16 @@ const vLangText = () => { const el = $('vLang'); if (el) el.textContent = `${L(S
 $('srcLang').onchange = e => { S.srcLang = e.target.value; save(); vLangText(); };
 $('dstLang').onchange = e => { S.dstLang = e.target.value; save(); vLangText(); };
 vLangText();
+// ⇄ 原始語言與翻譯語言對調（原始是「自動偵測」時，翻譯語言改成英文）
+async function swapLangs() {
+  const src = S.srcLang, dst = S.dstLang;
+  S.srcLang = dst; S.dstLang = src === 'auto' ? (dst === 'en' ? 'zh-TW' : 'en') : src; save();
+  for (const [a, b] of [['srcLang', 'sSrc'], ['dstLang', 'sDst']]) { const v = a === 'srcLang' ? S.srcLang : S.dstLang; $(a).value = v; if ($(b)) $(b).value = v; }
+  vLangText(); live = null;
+  status(`已對調：${L(S.srcLang).name} → ${L(S.dstLang).name}` + (running ? '，重新開始收音…' : ''));
+  if (running) { stop(); await new Promise(r => setTimeout(r, 300)); $('btnStart').click(); }
+}
+$('btnSwap').onclick = swapLangs;
 $('audioSrc').value = S.audioSrc; $('audioSrc').onchange = e => { S.audioSrc = e.target.value; save(); };
 
 function setEngine(eng) {
@@ -1180,6 +1190,7 @@ $('sStart').onclick = () => $('btnStart').click();
 new MutationObserver(() => { $('sStart').textContent = $('btnStart').textContent.replace('開始', '開始翻譯'); $('sStart').classList.toggle('rec', $('btnStart').classList.contains('rec')); $('sStart').disabled = $('btnStart').disabled; })
   .observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
 $('sAdvanced').onclick = () => setLayout('v');
+$('sSwap').onclick = swapLangs;
 $('btnPip').onclick = () => $('btnFloat').click();
 
 // ---------------- 左右大小拖曳 ----------------

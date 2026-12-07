@@ -218,3 +218,5 @@ body.layout-v .left, body.layout-v #tab-view{min-height:0}
 body.layout-v .right{overflow-y:auto}
 body.layout-v.models-ready #modelPanel{display:none}
 body.layout-s .topbar button, body.layout-s .topbar .seg button{white-space:nowrap}
+.swap{font-size:18px;font-weight:700;padding:4px 10px;min-height:34px;min-width:40px;line-height:1}
+.swap:hover{background:var(--accent-soft)}
