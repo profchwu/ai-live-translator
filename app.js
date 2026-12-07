@@ -46,7 +46,7 @@ const S = Object.assign({
   provider: 'https://api.openai.com/v1', baseUrl: '', apiKey: '',
   asrModel: '', llmModel: '', visionModel: '', models: [],
   engine: 'local', srcLang: 'en', dstLang: 'zh-TW', layout: 'v', leftW: 62, audioSrc: 'mic', asrMode: 'auto', v: 9,
-  liveMode: 'gemini', geminiKey: '', geminiModel: '',
+  liveMode: 'gemini', geminiKey: '', geminiPick: '', geminiModels: [], geminiModelsAt: 0,
   localAsr: '', localMt: 'Xenova/nllb-200-distilled-600M', localSummaryOnline: true,
   maxSeg: 12, silenceMs: 600, vocab: '',
   subPos: 'bottom', subSize: 32, subShowSrc: true
@@ -103,20 +103,23 @@ $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
 $('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
 // 即時同步口譯設定
 $('liveMode').value = S.liveMode; $('geminiKey').value = S.geminiKey;
-const syncLiveUi = () => { const g = S.liveMode === 'gemini'; $('gemKeyWrap').classList.toggle('hidden', !g); $('gemHelp').classList.toggle('hidden', !g); $('btnClearGemKey').classList.toggle('hidden', !g); };
+const syncLiveUi = () => { const g = S.liveMode === 'gemini'; $('gemKeyWrap').classList.toggle('hidden', !g); $('gemModelWrap').classList.toggle('hidden', !g); $('gemHelp').classList.toggle('hidden', !g); $('btnClearGemKey').classList.toggle('hidden', !g); };
 syncLiveUi();
 $('liveMode').onchange = e => { S.liveMode = e.target.value; save(); syncLiveUi(); };
+$('geminiModel').onchange = e => { S.geminiPick = e.target.value; save(); };
+setTimeout(() => fillGeminiPicker(), 0);
 $('geminiKey').onchange = e => {
-  S.geminiKey = e.target.value.trim(); S.geminiModel = ''; save();
+  S.geminiKey = e.target.value.trim(); S.geminiModels = []; S.geminiModelsAt = 0; save();
   if (S.geminiKey) { S.liveMode = 'gemini'; $('liveMode').value = 'gemini'; syncLiveUi(); setEngine('online'); $('liveResult').textContent = '已儲存。已切換成「線上 AI」，按「測試即時口譯連線」確認可用。'; }
 };
-$('btnClearGemKey').onclick = () => { S.geminiKey = ''; S.geminiModel = ''; $('geminiKey').value = ''; save(); $('liveResult').textContent = '已從這台電腦刪除 Gemini Key。'; };
+$('btnClearGemKey').onclick = () => { S.geminiKey = ''; S.geminiModels = []; $('geminiKey').value = ''; save(); $('liveResult').textContent = '已從這台電腦刪除 Gemini Key。'; };
 $('btnTestLive').onclick = async () => {
   const out = $('liveResult');
   if (S.liveMode === 'gemini' && !S.geminiKey) { out.innerHTML = '<span class="bad">請先貼上 Gemini API Key。</span>'; return; }
   if (S.liveMode === 'openai' && !S.apiKey) { out.innerHTML = '<span class="bad">請先在下方輸入 OpenAI API Key。</span>'; return; }
   if (S.liveMode === 'off') { out.textContent = '目前設定為不使用即時口譯。'; return; }
   out.textContent = '連線測試中…'; const t0 = performance.now();
+  if (S.liveMode === 'gemini') { S.geminiModelsAt = 0; } // 測試時重新讀取最新模型清單
   const sess = S.liveMode === 'gemini' ? startGeminiLive() : startOpenAILive();
   try { await sess.start(); out.innerHTML = `<span class="ok">✓ 連線成功（${Math.round(performance.now() - t0)} ms），模型：${esc(sess.label())}。按「開始」就能用。</span>`; }
   catch (e) { out.innerHTML = `<span class="bad">✗ ${esc(e.message)}</span>`; }
@@ -568,11 +571,11 @@ async function startMeter() {
     meterTimer = setInterval(() => {
       an.getFloatTimeDomainData(buf); let e = 0; for (const v of buf) e += v * v;
       const lvl = Math.min(1, Math.sqrt(e / buf.length) * 8); peakLevel = Math.max(peakLevel * 0.95, lvl);
-      for (const el of [$('lvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = Math.round(lvl * 100) + '%';
+      for (const el of [$('lvl'), $('tLvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = Math.round(lvl * 100) + '%';
     }, 100);
   } catch (e) { status('無法開啟麥克風：' + e.message, true); }
 }
-function stopMeter() { clearInterval(meterTimer); meterTimer = null; if (meterCtx) { meterCtx.close(); meterCtx = null; } for (const el of [$('lvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = '0'; }
+function stopMeter() { clearInterval(meterTimer); meterTimer = null; if (meterCtx) { meterCtx.close(); meterCtx = null; } for (const el of [$('lvl'), $('tLvl'), pipWin && pipWin.document.getElementById('lvl')]) if (el) el.style.width = '0'; }
 function liveNote(msg) {
   for (const ps of [$('sSub'), $('pageSub'), $('vSub')]) { if (ps) { ps.querySelector('.s').textContent = msg; } }
   if (pipWin) { const s = pipWin.document.getElementById('s'); if (s) s.textContent = msg; }
@@ -807,21 +810,36 @@ const up24k = (x) => { const n = Math.floor(x.length * 1.5), o = new Float32Arra
 const wsText = async (d) => typeof d === 'string' ? d : await (d.text ? d.text() : new Response(d).text());
 const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
-async function geminiModel() {
-  if (S.geminiModel) return S.geminiModel;
-  try {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': S.geminiKey } });
-    if (r.ok) {
-      const j = await r.json();
-      const ids = (j.models || []).filter(m => /live-translate/i.test(m.name)).map(m => m.name.replace(/^models\//, ''));
-      // 版本號最新的優先，正式版優先於 preview
-      ids.sort((a, b) => (parseFloat((b.match(/(\d+(\.\d+)?)/) || [])[1] || 0) - parseFloat((a.match(/(\d+(\.\d+)?)/) || [])[1] || 0)) || (/preview/.test(a) - /preview/.test(b)));
-      if (ids[0]) { S.geminiModel = ids[0]; save(); return ids[0]; }
-    } else if (r.status === 400 || r.status === 403) {
-      const j = await r.json().catch(() => ({})); throw new Error('Gemini API Key 無效：' + (j.error?.message || r.status));
-    }
-  } catch (e) { if (/無效/.test(e.message)) throw e; }
-  return 'gemini-3.5-live-translate-preview';
+// Gemini 模型：預設「自動」＝用這把 Key 能用的最新 Live Translate 模型（每天重新檢查一次，Google 出新版會自動換上）
+// 2026-12 最新：gemini-4-live-translate（Gemini 4 Live Translate，正式版）
+const GEM_FALLBACK = ['gemini-4-live-translate', 'gemini-3.5-live-translate-preview'];
+const gemVer = (id) => parseFloat((id.match(/gemini-(\d+(\.\d+)?)/) || [])[1] || 0);
+const gemSort = (a, b) => (/translate/.test(b) - /translate/.test(a)) || (gemVer(b) - gemVer(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)) || a.localeCompare(b);
+async function geminiListLive() {
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': S.geminiKey } });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error((r.status === 400 || r.status === 403 ? 'Gemini API Key 無效：' : 'Gemini 模型清單讀取失敗：') + (j.error?.message || r.status)); e.status = r.status; throw e; }
+  const j = await r.json();
+  return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('bidiGenerateContent') || /live/i.test(m.name))
+    .map(m => m.name.replace(/^models\//, '')).filter(id => /live/i.test(id) && !/transcribe/i.test(id)).sort(gemSort);
+}
+async function geminiCandidates() {
+  if (S.geminiPick) return [S.geminiPick];
+  let list = [];
+  if (S.geminiModels?.length && Date.now() - (S.geminiModelsAt || 0) < 864e5) list = S.geminiModels;
+  else {
+    try { list = await geminiListLive(); S.geminiModels = list; S.geminiModelsAt = Date.now(); save(); fillGeminiPicker(); }
+    catch (e) { if (e.status === 400 || e.status === 403) throw e; }
+  }
+  const tr = list.filter(id => /translate/i.test(id));
+  return [...new Set([...tr, ...GEM_FALLBACK])].sort(gemSort);
+}
+function fillGeminiPicker() {
+  const sel = $('geminiModel'); if (!sel) return;
+  const ids = [...new Set([...(S.geminiModels || []), ...GEM_FALLBACK, 'gemini-4-live'])].sort(gemSort);
+  const name = (id) => id + (/translate/.test(id) ? '（即時口譯專用）' : '（通用 Live，用指令口譯）');
+  sel.innerHTML = ''; const auto = document.createElement('option'); auto.value = ''; auto.textContent = '自動：用最新的 Live Translate 模型（建議）'; sel.appendChild(auto);
+  for (const id of ids) { const o = document.createElement('option'); o.value = id; o.textContent = name(id); sel.appendChild(o); }
+  sel.value = S.geminiPick || '';
 }
 
 // 一行一行的字幕：開始新的一行、更新、說完一句就存進逐字稿
@@ -845,10 +863,14 @@ function liveLineStore() {
 
 function startGeminiLive() {
   const lines = liveLineStore();
-  const sess = { kind: 'gemini', ws: null, buf: [], bufLen: 0, closed: false, inside: !!S.gemInside, retries: 0, model: '' };
+  const sess = { kind: 'gemini', ws: null, buf: [], bufLen: 0, closed: false, inside: !!S.gemInside, retries: 0, model: '', cands: [] };
   const setup = () => {
-    const gen = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: GEM_LANG[S.dstLang] || L(S.dstLang).iso || 'en', echoTargetLanguage: true } };
+    const tl = GEM_LANG[S.dstLang] || L(S.dstLang).iso || 'en';
     const tr = { inputAudioTranscription: {}, outputAudioTranscription: {} };
+    // 通用 Live 模型（例如 gemini-4-live）沒有 translationConfig，用系統指令要求只做同步口譯
+    if (!/translate/i.test(sess.model)) return { setup: { model: 'models/' + sess.model, generationConfig: { responseModalities: ['AUDIO'] }, ...tr,
+      systemInstruction: { parts: [{ text: `You are a professional simultaneous interpreter. Translate everything you hear into ${L(S.dstLang).name} (${S.dstLang}${S.dstLang === 'zh-TW' ? ', Traditional Chinese as used in Taiwan' : ''}). Speak ONLY the translation. Never answer questions, never add comments, never greet.` }] } } };
+    const gen = { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: tl, echoTargetLanguage: true } };
     // 實測（2026-12）：轉錄設定要放在 setup 最外層，translationConfig 放在 generationConfig 內。
     // 萬一 Google 之後改格式（回報 Unknown name），自動改用另一種寫法再試一次。
     return { setup: sess.inside ? { model: 'models/' + sess.model, generationConfig: { ...gen, ...tr } } : { model: 'models/' + sess.model, generationConfig: gen, ...tr } };
@@ -885,6 +907,8 @@ function startGeminiLive() {
       clearTimeout(to);
       if (!ready) {
         if (!sess.flipped && /unknown name|cannot find field/i.test(ev.reason)) { sess.flipped = true; sess.inside = !sess.inside; S.gemInside = sess.inside; save(); connect().then(resolve, reject); return; }
+        // 這個模型不存在或這把 Key 不能用：自動改用下一個（較舊）的模型
+        if (/not found|not supported|is not available|unsupported|invalid model|does not exist/i.test(ev.reason) && sess.cands.length) { sess.model = sess.cands.shift(); connect().then(resolve, reject); return; }
         reject(new Error(geminiErr(ev))); return;
       }
       if (!sess.closed && running) reconnect(ev);
@@ -903,7 +927,7 @@ function startGeminiLive() {
     if (sess.retries >= 5 && running) status('Gemini 一直連不上：' + (ev ? geminiErr(ev) : ''), true);
     else if (running) status(liveStatusText());
   };
-  sess.start = async () => { sess.model = await geminiModel(); await connect(); };
+  sess.start = async () => { sess.cands = await geminiCandidates(); sess.model = sess.cands.shift(); await connect(); };
   sess.audio = (x) => {
     sess.buf.push(x); sess.bufLen += x.length;
     if (sess.bufLen < 1280) return; // 大約每 0.1 秒送一次
@@ -1129,6 +1153,7 @@ function setLayout(k) {
   if (desktop && (k === 'b') !== wasMini) desktop.setMini(k === 'b');
   if (k === 'b' && !desktop) status('網頁版的 B 介面只會收合畫面；要讓工具列浮在所有視窗最上層，請使用桌面版。');
   if (k === 'a') refreshA();
+  if (k === 's' && !running) status('簡易模式：選好語言按「● 開始」，字幕會出現在浮動視窗，永遠在所有程式最上方（可拖曳、可調大小）。');
 }
 $('btnLayout').onclick = () => $('dlgLayout').showModal();
 $('btnExpand').onclick = () => setLayout(prevLayout === 'b' ? 's' : prevLayout);
@@ -1155,6 +1180,7 @@ $('sStart').onclick = () => $('btnStart').click();
 new MutationObserver(() => { $('sStart').textContent = $('btnStart').textContent.replace('開始', '開始翻譯'); $('sStart').classList.toggle('rec', $('btnStart').classList.contains('rec')); $('sStart').disabled = $('btnStart').disabled; })
   .observe($('btnStart'), { childList: true, characterData: true, subtree: true, attributes: true });
 $('sAdvanced').onclick = () => setLayout('v');
+$('btnPip').onclick = () => $('btnFloat').click();
 
 // ---------------- 左右大小拖曳 ----------------
 const layoutEl = document.querySelector('.layout'), splitter = $('splitter');

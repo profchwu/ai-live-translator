@@ -148,7 +148,19 @@ body.layout-a .chip{background:#22262F}
 .simple{display:none;flex-grow:1;align-items:flex-start;justify-content:center;padding:28px 20px}
 body.layout-s .simple{display:flex}
 body.layout-s .layout{display:none}
-body.layout-s #btnStart, body.layout-s .topbar label.inline, body.layout-s .topbar .arrow{display:none}
+/* 簡易模式：只剩一條工具列，字幕顯示在浮動視窗（永遠在所有程式最上方） */
+body.layout-s .simple{display:none!important}
+body.layout-s{min-height:0}
+body.layout-s .topbar{flex-wrap:nowrap;overflow-x:auto;padding:8px 14px;gap:8px}
+body.layout-s .topbar h1{font-size:15px;white-space:nowrap}
+body.layout-s .topbar .grow{flex-grow:0}
+body.layout-s .topbar label.inline{white-space:nowrap}
+body.layout-s.models-ready #modelPanel{display:none}
+body.layout-s footer{display:none}
+.tlvl,.tonly{display:none}
+body.layout-s .tlvl{display:inline-block;width:60px;height:8px;background:#ECEAE2;border-radius:999px;overflow:hidden;flex:0 0 60px}
+body.layout-s .tlvl i{display:block;height:100%;width:0;background:#1A7F37;transition:width .1s}
+body.layout-s .tonly{display:inline-flex;white-space:nowrap}
 .sbox{width:100%;max-width:880px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:18px;align-items:center;text-align:center}
 .slangs{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;justify-content:center}
 .slangs label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);text-align:left}
