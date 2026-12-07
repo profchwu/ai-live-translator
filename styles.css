@@ -204,3 +204,4 @@ body.layout-v{height:100vh;overflow:hidden}
 body.layout-v .layout{min-height:0;flex-wrap:nowrap;flex:1 1 0}
 body.layout-v .left, body.layout-v #tab-view{min-height:0}
 body.layout-v .right{overflow-y:auto}
+body.layout-v.models-ready #modelPanel{display:none}

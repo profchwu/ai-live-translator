@@ -1310,6 +1310,8 @@ async function parsePptx(buf) {
     const masterPath = layoutPath ? Object.values(await relsOf(layoutPath)).find(r => /slideMaster/.test(r.type))?.target : null;
     const master = masterPath ? await xml(masterPath) : null;
     const phLists = [placeholders(layout), placeholders(master)];
+    // 母片的預設字級（標題／內文各層級），沒有指定字級的文字用這個
+    const stySz = (name, lvl) => { const st = desc(desc(master, 'txStyles'), name); const l = desc(st, `lvl${lvl + 1}pPr`); const r = desc(l, 'defRPr'); return +(r?.getAttribute('sz') || 0) / 100 || 0; };
     const node = document.createElement('div'); const urls = [];
     let bg = color(desc(desc(doc, 'cSld'), 'bg'));
     const tree = desc(doc, 'spTree');
@@ -1330,7 +1332,7 @@ async function parsePptx(buf) {
         }
         const body = kid(el, 'txBody'); const fill = kid(el, 'spPr') && kid(kid(el, 'spPr'), 'solidFill');
         const box = document.createElement('div'); box.className = 'sh'; box.style.cssText = pos + (fill ? `;background:${color(fill)}` : '');
-        const isTitle = p && /title/i.test(p.type);
+        const isTitle = p && /^(title|ctrTitle)$/.test(p.type);
         const anchor = desc(body, 'bodyPr')?.getAttribute('anchor'); box.style.justifyContent = anchor === 'ctr' ? 'center' : anchor === 'b' ? 'flex-end' : (isTitle ? 'center' : 'flex-start');
         let any = false;
         for (const para of kids(body, 'p')) {
@@ -1345,7 +1347,7 @@ async function parsePptx(buf) {
             if (r.localName !== 'r' && r.localName !== 'fld') continue;
             const t = kid(r, 't')?.textContent || ''; if (!t) continue;
             const rp = kid(r, 'rPr'); const span = document.createElement('span'); span.textContent = (first && bullet ? '• ' : '') + t; first = false;
-            const szv = +(rp?.getAttribute('sz') || 0) / 100 || (isTitle ? (p.type === 'ctrTitle' ? 44 : 36) : p ? (lvl ? 20 : 24) : 18);
+            const szv = +(rp?.getAttribute('sz') || 0) / 100 || (isTitle ? (stySz('titleStyle', 0) || 44) : p && p.type !== 'subTitle' ? (stySz('bodyStyle', lvl) || [28, 24, 20][Math.min(lvl, 2)]) : p ? 24 : (stySz('otherStyle', lvl) || 18));
             span.style.fontSize = (szv * ptPx).toFixed(1) + 'px';
             if (rp?.getAttribute('b') === '1' || isTitle) span.style.fontWeight = '700';
             if (rp?.getAttribute('i') === '1') span.style.fontStyle = 'italic';
@@ -1429,7 +1431,7 @@ async function preloadLocalModels() {
     await new Promise(r => setTimeout(r, 800)); // 等 GPU 偵測完成
     await loadAsr();
     await loadMt();
-    preloadState = 'done';
+    preloadState = 'done'; document.body.classList.add('models-ready');
     $('localResult').innerHTML = '<span class="ok">✓ 本機語音與翻譯模型已就緒，可離線使用。</span>';
     if (!running) status(`✓ 本機模型已就緒（語音 ${S.localAsr.split('/')[1]}、翻譯 ${S.localMt.split('/')[1]}），可離線使用。按「● 開始」說話。`);
     else if (rec && S.asrMode === 'auto') upgradeToWhisper();
