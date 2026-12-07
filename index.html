@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https: wss://generativelanguage.googleapis.com wss://api.openai.com blob: data: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>AI 即時翻譯工作台</title>
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
 <header class="topbar">
@@ -22,6 +22,7 @@
   <button id="btnSettings" class="ghost">設定</button>
   <button id="btnStart" class="primary">● 開始</button>
   <span class="tlvl" title="麥克風音量"><i id="tLvl"></i></span>
+  <button id="usageChip" class="ghost sm usagechip hidden" title="AI 用量與額度（點開看明細）">AI 用量</button>
   <button id="btnPip" class="ghost tonly">浮動字幕</button>
   <button id="btnLayout" class="ghost">介面：C 工作台</button>
   <button id="btnExpand" class="ghost hidden">展開</button>
@@ -231,6 +232,17 @@
       </div>
       <div id="liveResult" class="muted small"></div>
       </fieldset>
+      <fieldset id="usageBox">
+      <legend>AI 用量與額度</legend>
+      <div id="usageDetail" class="small"></div>
+      <label>每月預算（美元，0 表示不設定）<input id="uBudget" type="number" min="0" step="1" placeholder="例如 5"></label>
+      <label class="inline"><input type="checkbox" id="uFree"> 我的 Gemini Key 是免費層（不收費，只有每分鐘用量上限）</label>
+      <p class="muted small">用 API Key 查不到帳戶的實際剩餘額度，所以這裡是依「送出／收到的聲音長度」和官方價格估算（Gemini 4 Live Translate：輸入 US$0.0053/分＋輸出 US$0.0315/分；OpenAI gpt-live-transcribe：US$0.017/分）。正確的帳單與額度請看：
+        <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer">Google AI Studio 用量</a>、
+        <a href="https://ai.google.dev/gemini-api/docs/rate-limits" target="_blank" rel="noopener noreferrer">Gemini 免費額度上限</a>、
+        <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer">OpenAI 用量</a>。</p>
+      <div class="row"><button type="button" id="uReset" class="ghost sm">用量紀錄歸零</button></div>
+      </fieldset>
       <fieldset>
       <legend>線上 AI（OpenAI 相容 API）</legend>
       <label>服務
@@ -313,6 +325,6 @@
 </dialog>
 
 <footer class="foot muted small">本網站不收集任何資料。「即時辨識」由 Chrome 內建語音服務處理；「Whisper 本機」完全在你的電腦上執行；線上模式會送到你設定的 API 服務。<a href="https://github.com/profchwu/ai-live-translator/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener noreferrer">第三方授權聲明</a></footer>
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>

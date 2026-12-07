@@ -88,7 +88,7 @@ $('btnSwap').onclick = swapLangs;
 $('audioSrc').value = S.audioSrc; $('audioSrc').onchange = e => { S.audioSrc = e.target.value; save(); };
 
 function setEngine(eng) {
-  S.engine = eng; save();
+  S.engine = eng; save(); if (typeof renderUsage === 'function') setTimeout(renderUsage, 0);
   $('engOnline').classList.toggle('on', eng === 'online');
   $('engLocal').classList.toggle('on', eng === 'local');
   if (typeof refreshA === 'function' && document.body.classList.contains('layout-a')) refreshA();
@@ -111,6 +111,13 @@ $('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').
 $('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
 $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
 $('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
+// 用量與額度設定
+$('uBudget').value = U.budget || ''; $('uFree').checked = U.free;
+$('uBudget').onchange = e => { U.budget = Math.max(0, Number(e.target.value) || 0); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('uFree').onchange = e => { U.free = e.target.checked; localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('uReset').onclick = () => { if (!confirm('確定把今天和本月的用量紀錄歸零？（不影響實際帳單）')) return; U.d = UZ(); U.m = UZ(); US = UZ(); localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); };
+$('usageChip').onclick = () => { $('advanced').open = true; dlg.showModal(); $('usageBox').scrollIntoView({ block: 'center' }); };
+setTimeout(renderUsage, 0);
 // 即時同步口譯設定
 $('liveMode').value = S.liveMode; $('geminiKey').value = S.geminiKey;
 const syncLiveUi = () => { const g = S.liveMode === 'gemini'; $('gemKeyWrap').classList.toggle('hidden', !g); $('gemModelWrap').classList.toggle('hidden', !g); $('gemHelp').classList.toggle('hidden', !g); $('btnClearGemKey').classList.toggle('hidden', !g); };
@@ -223,6 +230,7 @@ async function chat(messages, model) {
   if (/^gpt-5(?!.*chat)/i.test(model)) body.reasoning_effort = 'minimal';
   const r = await api('/chat/completions', { json: body });
   const j = await r.json();
+  if (j.usage) usageAdd({ tokIn: j.usage.prompt_tokens || 0, tokOut: j.usage.completion_tokens || 0 }, 'chat');
   return (j.choices?.[0]?.message?.content || '').trim();
 }
 
@@ -246,6 +254,7 @@ async function transcribeOnline(samples, srcId) {
   if (prompt) fd.append('prompt', prompt);
   fd.append('response_format', 'json');
   const r = await api('/audio/transcriptions', { body: fd });
+  usageAdd({ inSec: samples.length / 16000 }, 'openai');
   const j = await r.json();
   return (j.text || '').trim();
 }
@@ -614,6 +623,7 @@ async function start() {
     return;
   }
   if (useLive()) {
+    US = UZ(); renderUsage();
     status('正在連線即時口譯服務…');
     const sess = S.liveMode === 'gemini' ? startGeminiLive() : startOpenAILive();
     await sess.start();
@@ -809,6 +819,40 @@ async function pump() {
   busy = false;
 }
 
+// ---------------- AI 用量與額度 ----------------
+// API Key 沒辦法查詢帳戶剩餘額度（Google、OpenAI 都只在自己的主控台顯示），所以這裡用「實際送出／收到的聲音長度」自己累計，
+// 依官方公告價格估算費用，並和你設定的每月預算比較。準確的帳單請看主控台（設定裡有連結）。
+// 價格（2026-12）：Gemini Live Translate 輸入聲音 US$0.0053/分、輸出聲音 US$0.0315/分（https://ai.google.dev/pricing）；
+// OpenAI gpt-live-transcribe US$0.017/分（https://developers.openai.com/api/docs/models/gpt-live-transcribe）。
+const PRICE = { gemIn: 0.0053, gemOut: 0.0315, oaAsr: 0.017 };
+const UZ = () => ({ inSec: 0, outSec: 0, cost: 0, tokIn: 0, tokOut: 0 });
+let U = Object.assign({ day: '', month: '', d: UZ(), m: UZ(), budget: 0, free: true }, JSON.parse(localStorage.getItem('aiUsage') || '{}'));
+let US = UZ(); // 這次（按開始到停止）
+function usageAdd(x, provider) {
+  const now = new Date(), day = now.toISOString().slice(0, 10), month = day.slice(0, 7);
+  if (U.day !== day) { U.day = day; U.d = UZ(); }
+  if (U.month !== month) { U.month = month; U.m = UZ(); }
+  const c = provider === 'gemini' && U.free ? 0 : (x.cost || 0);
+  for (const o of [US, U.d, U.m]) { o.inSec += x.inSec || 0; o.outSec += x.outSec || 0; o.cost += c; o.tokIn += x.tokIn || 0; o.tokOut += x.tokOut || 0; }
+  clearTimeout(usageAdd.t); usageAdd.t = setTimeout(() => { localStorage.setItem('aiUsage', JSON.stringify(U)); renderUsage(); }, 500);
+}
+const fmtMin = (sec) => (sec / 60).toFixed(sec < 600 ? 1 : 0) + ' 分';
+const fmtUsd = (v) => 'US$' + (v < 1 ? v.toFixed(3) : v.toFixed(2));
+function renderUsage() {
+  const chip = $('usageChip'); if (!chip) return;
+  const on = S.engine === 'online';
+  chip.classList.toggle('hidden', !on);
+  if (!on) return;
+  const left = U.budget > 0 ? U.budget - U.m.cost : null;
+  const freeG = S.liveMode === 'gemini' && U.free;
+  chip.textContent = `AI 用量：本次 ${fmtMin(US.inSec)}` + (freeG ? '（免費層）' : ` ≈ ${fmtUsd(US.cost)}`) + (left !== null && !freeG ? `｜本月剩 ${fmtUsd(Math.max(0, left))}` : '');
+  chip.classList.toggle('warn', left !== null && left < U.budget * 0.1);
+  const box = $('usageDetail'); if (!box) return;
+  const row = (name, o) => `<tr><td>${name}</td><td>${fmtMin(o.inSec)}</td><td>${fmtMin(o.outSec)}</td><td>${o.tokIn || o.tokOut ? (o.tokIn + o.tokOut).toLocaleString() : '—'}</td><td>${freeG ? '免費' : fmtUsd(o.cost)}</td></tr>`;
+  box.innerHTML = `<table class="utable"><tr><th></th><th>送出的聲音</th><th>AI 回傳的聲音</th><th>翻譯文字 token</th><th>估計費用</th></tr>${row('這次', US)}${row('今天', U.d)}${row('本月', U.m)}</table>` +
+    (U.budget > 0 ? `<p class="small">每月預算 ${fmtUsd(U.budget)}，本月已用約 ${fmtUsd(U.m.cost)}，<b>剩約 ${fmtUsd(Math.max(0, U.budget - U.m.cost))}</b>${!freeG && U.m.cost > 0 ? `（照這樣用，大約還能用 ${Math.max(0, Math.floor((U.budget - U.m.cost) / (U.m.cost / Math.max(1, U.m.inSec / 60))))} 分鐘）` : ''}。</p>` : '<p class="small muted">設定每月預算後，會顯示還剩多少。</p>');
+}
+
 // ---------------- 線上即時口譯（像 Gemini Live）：邊說邊出原文與翻譯 ----------------
 // Gemini 3.5 Live Translate：Google 專門做即時口譯的模型，聲音直接進模型，原文與譯文都是串流回來（有免費額度）
 // OpenAI Realtime：gpt-live-transcribe 串流辨識 + GPT 翻譯
@@ -894,6 +938,8 @@ function startGeminiLive() {
   const onMsg = (m) => {
     if (m.goAway) { reconnect(); return; }
     const sc = m.serverContent; if (!sc) return;
+    // 計算 AI 回傳的聲音長度（24kHz、16-bit）＝ 輸出計費的依據
+    for (const part of sc.modelTurn?.parts || []) { const d = part.inlineData?.data; if (d) { const sec = (d.length * 3 / 4) / 2 / 24000; usageAdd({ outSec: sec, cost: sec / 60 * PRICE.gemOut }, 'gemini'); } }
     const inT = sc.inputTranscription?.text, outT = sc.outputTranscription?.text;
     if (inT || outT) {
       const c = lines.cur || lines.begin();
@@ -943,7 +989,7 @@ function startGeminiLive() {
     if (sess.bufLen < 1280) return; // 大約每 0.1 秒送一次
     const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
     sess.buf = []; sess.bufLen = 0;
-    if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(f32ToI16(all)), mimeType: 'audio/pcm;rate=16000' } } }));
+    if (sess.ws && sess.ws.readyState === 1) { sess.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64(f32ToI16(all)), mimeType: 'audio/pcm;rate=16000' } } })); const sec = all.length / 16000; usageAdd({ inSec: sec, cost: sec / 60 * PRICE.gemIn }, 'gemini'); }
   };
   sess.close = () => { sess.closed = true; clearInterval(endTimer); lines.finish(); try { sess.ws && sess.ws.close(); } catch {} };
   sess.label = () => 'Gemini 即時口譯（' + sess.model + '）';
@@ -1009,7 +1055,7 @@ function startOpenAILive() {
     if (sess.bufLen < 1280) return;
     const all = new Float32Array(sess.bufLen); let o = 0; for (const a of sess.buf) { all.set(a, o); o += a.length; }
     sess.buf = []; sess.bufLen = 0;
-    if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: b64(f32ToI16(up24k(all))) }));
+    if (sess.ws && sess.ws.readyState === 1) { sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.append', audio: b64(f32ToI16(up24k(all))) })); const sec = all.length / 16000; usageAdd({ inSec: sec, cost: sec / 60 * PRICE.oaAsr }, 'openai'); }
   };
   sess.commit = () => { if (sess.ws && sess.ws.readyState === 1) { sess.audio(new Float32Array(1600)); sess.ws.send(JSON.stringify({ type: 'input_audio_buffer.commit' })); } };
   sess.close = () => { sess.closed = true; try { sess.commit(); } catch {} setTimeout(() => { try { sess.ws && sess.ws.close(); } catch {} }, 3000); };
