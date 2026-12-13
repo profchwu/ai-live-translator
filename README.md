@@ -80,7 +80,7 @@ Framework preset 選 **None**、Build command 留空、Build output directory �
 - 本網站是純靜態網頁，沒有伺服器，不收集任何資料。
 - 免費模式的「即時辨識」使用 Chrome 內建語音辨識，語音會由 Google 的服務處理（同 Chrome 語音輸入）。重視隱私或要離線，請改用「Whisper 本機」：語音、畫面、文件都只在你的電腦上處理。
 - 線上模式：語音片段、截圖或文件文字會送到**你自己設定**的 API 服務（即時口譯模式會把麥克風聲音即時串流給 Google 或 OpenAI）。
-- API Key 只存在你的瀏覽器（localStorage），不會進到 GitHub。在公用電腦使用後，請到「設定 → 進階」按「從這台電腦刪除 API Key」。
+- API Key 只在本次執行期間使用。重新整理或關閉後需重新輸入，更換相容服務或網址時會清除該服務的金鑰。
 - 網頁設有內容安全政策（CSP），只允許從 jsDelivr 載入固定版本的程式庫。
 
 ## 授權

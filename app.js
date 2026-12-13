@@ -59,9 +59,29 @@ if ((S.v || 1) < 8) { S.localAsr = 'onnx-community/whisper-small'; S.localMt = '
 if ((S.v || 1) < 9) { S.layout = 'v'; }
 if ((S.v || 1) < 10) { S.maxSeg = Math.min(S.maxSeg || 10, 10); }
 if ((S.v || 1) < 11) { S.layout = { b: 's', c: 'v' }[S.layout] || S.layout; }
-if ((S.v || 1) < 11) { S.v = 11; localStorage.setItem('aiTranslator', JSON.stringify(S)); }
-const save = () => localStorage.setItem('aiTranslator', JSON.stringify(S));
-const baseUrl = () => { const u = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, ''); return /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u) ? u : 'https://api.openai.com/v1'; };
+S.v = Math.max(S.v || 1, 11);
+S.apiKey = S.geminiKey = '';
+function save() {
+  const { apiKey, geminiKey, ...settings } = S;
+  localStorage.setItem('aiTranslator', JSON.stringify(settings));
+}
+save(); // Remove credentials persisted by earlier versions.
+function baseUrl() {
+  const raw = (S.provider === 'custom' ? S.baseUrl : S.provider).replace(/\/+$/, '');
+  try {
+    const url = new URL(raw);
+    const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash) return '';
+    if (url.protocol === 'https:' || (local && url.protocol === 'http:')) return raw;
+  } catch {}
+  return '';
+}
+function resetProvider() {
+  S.apiKey = $('apiKey').value = '';
+  S.models = [];
+  save();
+  renderModelSelects();
+}
 
 function status(msg, err = false) { const el = $('statusBar'); el.textContent = msg; el.classList.toggle('err', err); }
 function fillSelect(sel, items, value) {
@@ -113,8 +133,8 @@ const dlg = $('dlgSettings');
 $('btnSettings').onclick = () => dlg.showModal();
 $('provider').value = S.provider; $('baseUrl').value = S.baseUrl; $('apiKey').value = S.apiKey;
 $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom');
-$('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom'); S.models = []; save(); renderModelSelects(); };
-$('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); save(); };
+$('provider').onchange = e => { S.provider = e.target.value; $('customUrlWrap').classList.toggle('hidden', S.provider !== 'custom'); resetProvider(); };
+$('baseUrl').onchange = e => { S.baseUrl = e.target.value.trim(); resetProvider(); };
 $('apiKey').onchange = e => { S.apiKey = e.target.value.trim(); save(); };
 $('btnClearKey').onclick = () => { S.apiKey = ''; $('apiKey').value = ''; save(); $('connResult').textContent = '已從這台電腦刪除 API Key。'; };
 // 即時同步口譯設定
@@ -132,7 +152,7 @@ $('btnClearGemKey').onclick = () => { S.geminiKey = ''; S.geminiModels = []; $('
 $('btnTestLive').onclick = async () => {
   const out = $('liveResult');
   if (S.liveMode === 'gemini' && !S.geminiKey) { out.innerHTML = '<span class="bad">請先貼上 Gemini API Key。</span>'; return; }
-  if (S.liveMode === 'openai' && !S.apiKey) { out.innerHTML = '<span class="bad">請先在下方輸入 OpenAI API Key。</span>'; return; }
+  if (S.liveMode === 'openai' && (!S.apiKey || !baseUrl() || new URL(baseUrl()).origin !== 'https://api.openai.com')) { out.innerHTML = '<span class="bad">請先在下方輸入 OpenAI API Key。</span>'; return; }
   if (S.liveMode === 'off') { out.textContent = '目前設定為不使用即時口譯。'; return; }
   out.textContent = '連線測試中…'; const t0 = performance.now();
   if (S.liveMode === 'gemini') { S.geminiModelsAt = 0; } // 測試時重新讀取最新模型清單
@@ -150,9 +170,10 @@ $('vocab').value = S.vocab; $('vocab').onchange = e => { S.vocab = e.target.valu
 // ---------------- 線上 API ----------------
 async function api(path, opts = {}) {
   const headers = Object.assign({}, opts.headers || {});
+  if (!baseUrl()) throw new Error('請填寫有效的 HTTPS 服務網址');
   if (S.apiKey) headers.Authorization = 'Bearer ' + S.apiKey;
   if (opts.json) { headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(opts.json); }
-  const r = await fetch(baseUrl() + path, { method: opts.method || (opts.body ? 'POST' : 'GET'), headers, body: opts.body });
+  const r = await fetch(baseUrl() + path, { redirect: 'error', method: opts.method || (opts.body ? 'POST' : 'GET'), headers, body: opts.body });
   if (!r.ok) {
     let detail = ''; try { const j = await r.json(); detail = j.error?.message || JSON.stringify(j); } catch { detail = await r.text().catch(() => ''); }
     throw new Error(`HTTP ${r.status}：${detail.slice(0, 200)}`);
@@ -525,25 +546,31 @@ const queue = []; let busy = false;
 
 async function getDisplayStream() {
   if (displayStream && displayStream.active) return displayStream;
-  if (desktop) await pickDesktopSource();
-  displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  const audio = desktop ? await pickDesktopSource() : true;
+  displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio });
   $('screenVideo').srcObject = displayStream; $('screenVideo').classList.add('on'); $('stageHint').classList.add('hidden');
   $('aVideo').srcObject = displayStream; document.body.classList.add('shared');
   displayStream.getVideoTracks()[0].addEventListener('ended', () => { $('screenVideo').classList.remove('on'); $('stageHint').classList.remove('hidden'); $('aVideo').srcObject = null; document.body.classList.remove('shared'); displayStream = null; });
   return displayStream;
 }
-function pickDesktopSource() {
-  return new Promise(async (resolve) => {
-    const list = await desktop.listSources(); const box = $('sourceList'); box.innerHTML = '';
+async function pickDesktopSource() {
+  const list = await desktop.listSources();
+  const selected = await new Promise(resolve => {
+    let choice = null;
+    $('shareAudio').checked = false;
+    const box = $('sourceList'); box.innerHTML = '';
     for (const s of list) {
       const b = document.createElement('button'); b.type = 'button';
       b.innerHTML = `<img alt="" src="${esc(s.thumb)}"><span></span>`; b.querySelector('span').textContent = s.name;
-      b.onclick = async () => { await desktop.chooseSource(s.id); $('dlgSources').close(); resolve(); };
+      b.onclick = () => { choice = s.id; $('dlgSources').close(); };
       box.appendChild(b);
     }
     $('dlgSources').showModal();
-    $('dlgSources').addEventListener('close', () => resolve(), { once: true });
+    $('dlgSources').addEventListener('close', () => resolve(choice), { once: true });
   });
+  if (!selected) throw new Error('已取消分享');
+  await desktop.chooseSource(selected);
+  return $('shareAudio').checked;
 }
 $('btnPickScreen').onclick = () => getDisplayStream().catch(e => status('無法擷取畫面：' + e.message, true));
 
@@ -1051,6 +1078,10 @@ function startOpenAILive() {
   };
   const session = () => ({ type: 'session.update', session: { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: sess.models[sess.mi], ...(L(S.srcLang).iso ? { languages: [L(S.srcLang).iso] } : {}), ...(sess.models[sess.mi] === 'gpt-live-transcribe' ? { delay: 'low' } : {}), ...(S.vocab ? { prompt: S.vocab } : {}) }, turn_detection: null } } } });
   const connect = () => new Promise((resolve, reject) => {
+    if (!S.apiKey || !baseUrl() || new URL(baseUrl()).origin !== 'https://api.openai.com') {
+      reject(new Error('請重新選擇 OpenAI 並輸入對應金鑰'));
+      return;
+    }
     const ws = new WebSocket('wss://api.openai.com/v1/realtime?intent=transcription', ['realtime', 'openai-insecure-api-key.' + S.apiKey]);
     sess.ws = ws; let ready = false;
     const to = setTimeout(() => { if (!ready) { try { ws.close(); } catch {} reject(new Error('連不上 OpenAI Realtime（逾時）')); } }, 15000);
@@ -1095,7 +1126,7 @@ function startOpenAILive() {
   sess.label = () => 'OpenAI 即時（' + sess.models[sess.mi] + ' + ' + S.llmModel + '）';
   return sess;
 }
-const useLive = () => S.engine === 'online' && ((S.liveMode === 'gemini' && S.geminiKey) || (S.liveMode === 'openai' && S.apiKey && /api\.openai\.com/.test(baseUrl())));
+const useLive = () => S.engine === 'online' && ((S.liveMode === 'gemini' && S.geminiKey) || (S.liveMode === 'openai' && S.apiKey && baseUrl() && new URL(baseUrl()).origin === 'https://api.openai.com'));
 const liveStatusText = () => `即時口譯中：${liveSession ? liveSession.label() : ''}… ${L(S.srcLang).name} → ${L(S.dstLang).name}`;
 
 // ---------------- 逐字稿 ----------------

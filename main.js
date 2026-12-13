@@ -55,7 +55,7 @@ function createMain() {
 app.whenReady().then(() => {
   // 允許麥克風 / 螢幕擷取
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(['media', 'display-capture', 'clipboard-read'].includes(permission));
+    cb(wc === mainWin?.webContents && ['media', 'display-capture'].includes(permission));
   });
   // 螢幕擷取：交給主視窗的來源選單決定要擷取哪個畫面/視窗，並擷取系統聲音
   let pendingSourceId = null;
@@ -63,12 +63,16 @@ app.whenReady().then(() => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
     return sources.map(s => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() }));
   });
-  ipcMain.handle('choose-source', (e, id) => { pendingSourceId = id; return true; });
+  ipcMain.handle('choose-source', (e, id) => { if (e.sender !== mainWin?.webContents) return false; pendingSourceId = id; return true; });
   session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
-    const src = sources.find(s => s.id === pendingSourceId) || sources[0];
+    if (!pendingSourceId || request.frame !== mainWin?.webContents.mainFrame) return callback({});
+    const selected = pendingSourceId;
+    pendingSourceId = null;
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] }).catch(() => []);
+    const src = sources.find(s => s.id === selected);
+    if (!src) return callback({});
     const opts = { video: src };
-    if (process.platform === 'win32' || process.platform === 'darwin') opts.audio = 'loopback';
+    if (request.audioRequested && ['win32', 'darwin'].includes(process.platform)) opts.audio = 'loopback';
     callback(opts);
   });
 

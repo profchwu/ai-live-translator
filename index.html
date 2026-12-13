@@ -263,7 +263,7 @@
       <label>翻譯／摘要模型（自動選最準、可用的）<select id="llmModel"></select></label>
       <label>畫面文字辨識模型（需支援圖片）<select id="visionModel"></select></label>
       <div class="row"><button type="button" id="btnClearKey" class="ghost sm">從這台電腦刪除 API Key</button></div>
-      <p class="muted small">API Key 只存在這台電腦的瀏覽器裡，只會送到你選的 API 服務。在公用電腦用完請按上方按鈕刪除。</p>
+      <p class="muted small">API Key 只在本次執行期間使用。重新整理或關閉後需重新輸入，更換相容服務或網址時會清除該服務的金鑰。</p>
     </fieldset>
     </details>
 
@@ -308,6 +308,7 @@
 <dialog id="dlgSources">
   <form method="dialog">
     <h2>選擇要擷取的畫面或視窗</h2>
+    <label><input type="checkbox" id="shareAudio"> 同時分享整台電腦的系統音訊（翻譯電腦聲音時請勾選）</label>
     <div id="sourceList" class="sources"></div>
     <div class="row end"><button value="cancel" class="ghost">取消</button></div>
   </form>
